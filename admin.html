@@ -197,6 +197,7 @@ tr.withdrawn td{opacity:.5;text-decoration:line-through}
 .msg{font-size:12px;color:#ff8a80;margin-top:8px;min-height:16px}
 .msg.ok{color:var(--green)}
 #printArea{display:none}
+@page{size:A4 portrait;margin:12mm}
 @media print{
   body{background:#fff;color:#000}
   body>*{display:none!important}
@@ -208,6 +209,11 @@ tr.withdrawn td{opacity:.5;text-decoration:line-through}
   #printArea th{background:#eee;font-size:10px}
   #printArea td.num,#printArea th.num{text-align:right}
   #printArea h2{font-size:13px;margin:14px 0 4px}
+  #printArea tr{break-inside:avoid}
+  #printArea td.pr-name,#printArea td.pr-mun{white-space:normal;overflow-wrap:anywhere}
+  #printArea td.pr-check{font-size:14px;text-align:center}
+  #printArea .pfoot{margin-top:14px;padding-top:8px;border-top:1px solid #bbb;
+    font-size:10px;color:#444}
 }
 #modalWrap{position:fixed;inset:0;z-index:100;display:none}
 #modalWrap.show{display:block}
@@ -1982,6 +1988,65 @@ async function printTournamentById(id) {
   printTournament(t);
 }
 
+/* ── Lista de inscriptos de un pre-registro, para imprimir ─────── */
+function fechaLegible(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").slice(0, 10));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+
+function printDraftList(d) {
+  if (!d) return;
+  const porId = new Map((dashboard.players || []).map(p => [Number(p.id), p]));
+  const ritmo = d.rhythm || "Rapid";
+  const catIndex = c => {
+    const i = CATEGORIES.indexOf(c);
+    return i > 0 ? i : 999;
+  };
+  const filas = (d.entries || []).map((e, orden) => {
+    const p = e.player_id ? porId.get(Number(e.player_id)) : null;
+    const slot = p ? ((p.ratings || {})[ritmo] || {}) : {};
+    const valor = Number(slot.rating);
+    return {
+      nombre: e.name || "", cat: e.cat || "-", mun: e.mun || "-", orden,
+      rating: p && Number.isFinite(valor) ? valor : null,
+    };
+  });
+  filas.sort((a, b) => {
+    if (a.rating == null && b.rating != null) return 1;
+    if (a.rating != null && b.rating == null) return -1;
+    if (a.rating != null && b.rating != null && a.rating !== b.rating) return b.rating - a.rating;
+    const ca = catIndex(a.cat), cb = catIndex(b.cat);
+    if (ca !== cb) return ca - cb;
+    return a.orden - b.orden;  // mismos elo y categoría: orden de inscripción
+  });
+  const meta = [
+    d.date_start ? `Previsto ${fechaLegible(d.date_start)}` : "",
+    `${systemLabel(d.type)}${d.rhythm ? " · " + d.rhythm : ""}`,
+    d.rounds_total ? `${d.rounds_total} rondas` : "",
+    `${filas.length} inscritos`,
+    `impreso ${fechaLegible(csvFecha())}`,
+  ].filter(Boolean).map(esc).join(" · ");
+  const rows = filas.map((f, i) => `<tr>
+    <td class="num">${i + 1}</td>
+    <td class="pr-name">${esc(f.nombre)}</td>
+    <td>${esc(f.cat)}</td>
+    <td class="num">${f.rating == null ? "-" : Math.round(f.rating)}</td>
+    <td class="pr-mun">${esc(f.mun)}</td>
+    <td class="pr-check">☐</td></tr>`).join("");
+  el("#printArea").innerHTML = `<h1>${esc(d.name)}</h1>
+    <div class="pmeta">${meta}</div>
+    <table><thead><tr><th class="num">Nº</th><th>Nombre</th><th>Categoría</th>
+      <th class="num">Rating</th><th>Municipio</th><th>Asistencia</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <div class="pfoot">Lista provisoria, sujeta a cambios.</div>`;
+  window.print();
+}
+
+function printDraftListById(id) {
+  const d = (dashboard.drafts || []).find(x => Number(x.id) === Number(id));
+  if (d) printDraftList(d);
+}
+
 /* ── Inscripciones: pre-registro de torneos futuros ─────────────── */
 
 function renderInscripciones() {
@@ -2072,6 +2137,7 @@ function renderDraftDetail(d) {
       </div>
       <div class="row" style="margin-top:12px;flex-wrap:wrap">
         <button class="btn btn-primary" onclick="activateDraft(${d.id})">${ic("play")}Activar torneo</button>
+        <button class="btn btn-ghost btn-sm" onclick="printDraftListById(${d.id})">${ic("printer")}Imprimir lista</button>
         <button class="btn btn-danger" onclick="deleteDraft(${d.id}, event)">${ic("trash")}Eliminar pre-registro</button>
       </div>
       <div class="small muted" style="margin-top:8px">Al activarlo se crea el torneo real${nuevos ? ` y se dan de alta <b>${nuevos}</b> jugador${nuevos === 1 ? "" : "es"} nuevo${nuevos === 1 ? "" : "s"}` : ""}. Después podrás emparejar la primera ronda.</div>
