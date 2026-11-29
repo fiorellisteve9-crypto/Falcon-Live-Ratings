@@ -1988,14 +1988,13 @@ async function printTournamentById(id) {
   printTournament(t);
 }
 
-/* ── Lista de inscriptos de un pre-registro, para imprimir ─────── */
+/* ── Lista de inscriptos de un pre-registro: impresión y cartel PNG ─ */
 function fechaLegible(value) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").slice(0, 10));
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 }
 
-function printDraftList(d) {
-  if (!d) return;
+function draftRows(d) {
   const porId = new Map((dashboard.players || []).map(p => [Number(p.id), p]));
   const ritmo = d.rhythm || "Rapid";
   const catIndex = c => {
@@ -2019,6 +2018,16 @@ function printDraftList(d) {
     if (ca !== cb) return ca - cb;
     return a.orden - b.orden;  // mismos elo y categoría: orden de inscripción
   });
+  return filas;
+}
+
+function draftById(id) {
+  return (dashboard.drafts || []).find(x => Number(x.id) === Number(id));
+}
+
+function printDraftList(d) {
+  if (!d) return;
+  const filas = draftRows(d);
   const meta = [
     d.date_start ? `Previsto ${fechaLegible(d.date_start)}` : "",
     `${systemLabel(d.type)}${d.rhythm ? " · " + d.rhythm : ""}`,
@@ -2030,21 +2039,181 @@ function printDraftList(d) {
     <td class="num">${i + 1}</td>
     <td class="pr-name">${esc(f.nombre)}</td>
     <td>${esc(f.cat)}</td>
-    <td class="num">${f.rating == null ? "-" : Math.round(f.rating)}</td>
-    <td class="pr-mun">${esc(f.mun)}</td>
-    <td class="pr-check">☐</td></tr>`).join("");
+    <td class="pr-mun">${esc(f.mun)}</td></tr>`).join("");
   el("#printArea").innerHTML = `<h1>${esc(d.name)}</h1>
     <div class="pmeta">${meta}</div>
     <table><thead><tr><th class="num">Nº</th><th>Nombre</th><th>Categoría</th>
-      <th class="num">Rating</th><th>Municipio</th><th>Asistencia</th></tr></thead>
+      <th>Municipio</th></tr></thead>
       <tbody>${rows}</tbody></table>
     <div class="pfoot">Lista provisoria, sujeta a cambios.</div>`;
   window.print();
 }
 
 function printDraftListById(id) {
-  const d = (dashboard.drafts || []).find(x => Number(x.id) === Number(id));
+  const d = draftById(id);
   if (d) printDraftList(d);
+}
+
+/* Cartel 540×960 (9:16) para estado de WhatsApp, sin librerías externas. */
+const CARD_W = 540, CARD_H = 960;
+const CARD_COLORS = {
+  gold: "#ffd54f", white: "#f5f7fa", muted: "#9aa9bd", dim: "#7c8b9f",
+  rowA: "#162135", rowB: "#1b2941", header: "#0a1322",
+};
+const BADGE_COLORS = {
+  "Sub-8": "#66bb6a", "Sub-10": "#42a5f5", "Sub-12": "#26c6da",
+  "Sub-14": "#ab47bc", "Sub-16": "#ffa726", "Sub-18": "#ef5350",
+  "Sub-20": "#ec407a", "Absoluta": "#ffd54f", "Senior": "#b0bec5",
+  "Súper Senior": "#d7a86e",
+};
+
+function cardFont(ctx, size, weight) {
+  ctx.font = `${weight || 500} ${size}px Inter, Roboto, system-ui, sans-serif`;
+}
+
+function cardWrap(ctx, text, maxW, size, weight, maxLines) {
+  let fs = size;
+  while (true) {
+    cardFont(ctx, fs, weight);
+    const lines = [];
+    let cur = "";
+    for (const word of String(text || "").split(/\s+/)) {
+      const test = cur ? cur + " " + word : word;
+      if (ctx.measureText(test).width <= maxW || !cur) cur = test;
+      else { lines.push(cur); cur = word; }
+    }
+    if (cur) lines.push(cur);
+    if (lines.length <= maxLines || fs <= 12) return { lines, size: fs };
+    fs -= 1;
+  }
+}
+
+function cardRoundRect(ctx, x, y, w, h, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+  else {
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  ctx.fill();
+}
+
+function cardFitted(ctx, text, x, y, maxW, size, color, align, weight) {
+  cardFont(ctx, size, weight);
+  const wrapped = cardWrap(ctx, text, maxW, size, weight, 2);
+  cardFont(ctx, wrapped.size, weight);
+  ctx.fillStyle = color;
+  ctx.textAlign = align || "left";
+  ctx.textBaseline = "middle";
+  if (wrapped.lines.length === 1) ctx.fillText(wrapped.lines[0], x, y);
+  else {
+    ctx.fillText(wrapped.lines[0], x, y - wrapped.size * 0.56);
+    ctx.fillText(wrapped.lines[1], x, y + wrapped.size * 0.56);
+  }
+}
+
+function loadCardEmblem() {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = "/icons/logo-korchnoi.jpg";
+  });
+}
+
+async function downloadDraftCard(id) {
+  const d = draftById(id);
+  if (!d) return;
+  const filas = draftRows(d);
+  const canvas = document.createElement("canvas");
+  canvas.width = CARD_W; canvas.height = CARD_H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) { toast("El navegador no puede crear la imagen", "bad"); return; }
+
+  // Fondo y cabecera oscura con filete dorado.
+  const bg = ctx.createLinearGradient(0, 0, 0, CARD_H);
+  bg.addColorStop(0, "#111d31"); bg.addColorStop(1, "#0a0f19");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, CARD_W, CARD_H);
+  ctx.fillStyle = CARD_COLORS.header; ctx.fillRect(0, 0, CARD_W, 158);
+  ctx.fillStyle = CARD_COLORS.gold; ctx.fillRect(0, 0, CARD_W, 3);
+
+  ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  cardFont(ctx, 11, 700); ctx.fillStyle = CARD_COLORS.gold;
+  ctx.fillText("FALCÓN LIVE RATINGS · INSCRIPTOS", 28, 29);
+  const titulo = cardWrap(ctx, d.name, 484, 23, 800, 2);
+  const titleY = titulo.lines.length === 1 ? 71 : 63;
+  cardFitted(ctx, d.name, 28, titleY, 484, 23, CARD_COLORS.white, "left", 800);
+  const sub = [d.date_start ? fechaLegible(d.date_start) : "", d.rhythm || ""]
+    .filter(Boolean).join("  ·  ");
+  cardFitted(ctx, sub, 28, 126, 484, 14, CARD_COLORS.muted, "left", 600);
+  ctx.fillStyle = "rgba(255,213,79,.55)"; ctx.fillRect(28, 145, 484, 1);
+
+  // Tamaño adaptativo: si hay muchos inscriptos se reduce letra y alto de fila
+  // para que la lista siempre quepa dentro de los 540×960.
+  const top = 176, bottom = 866, disponible = bottom - top;
+  const escalas = [
+    [58, 18, 13, 14], [52, 17, 13, 13], [46, 16, 12, 13],
+    [40, 15, 11, 12], [34, 13, 10, 11], [28, 11, 9, 10], [24, 10, 9, 9],
+  ];
+  let esc = escalas.find(c => filas.length * c[0] <= disponible);
+  if (!esc) {
+    const rh = Math.max(6, Math.floor(disponible / Math.max(1, filas.length)));
+    esc = [rh, Math.max(7, Math.round(rh * 0.42)),
+           Math.max(7, Math.round(rh * 0.36)), Math.max(7, Math.round(rh * 0.38))];
+  }
+  const [rowH, nameSize, catSize, munSize] = esc;
+  const altoBloque = filas.length * rowH;
+  const y0 = top + Math.max(0, (disponible - altoBloque) / 2);
+  const badgeH = Math.min(24, Math.max(12, rowH - 4));
+  filas.forEach((f, i) => {
+    const y = y0 + i * rowH;
+    const centro = y + rowH / 2;
+    cardRoundRect(ctx, 20, y, 500, Math.max(8, rowH - 4), 9,
+      i % 2 ? CARD_COLORS.rowB : CARD_COLORS.rowA);
+    cardFont(ctx, Math.max(8, nameSize - 1), 800);
+    ctx.fillStyle = CARD_COLORS.gold; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), 48, centro);
+    cardFitted(ctx, f.nombre, 78, centro, 205, nameSize, CARD_COLORS.white, "left", 600);
+    cardFont(ctx, catSize, 700);
+    const color = BADGE_COLORS[f.cat] || "#607d8b";
+    const badgeW = Math.min(115, Math.max(58, ctx.measureText(f.cat).width + 20));
+    cardRoundRect(ctx, 292, centro - badgeH / 2, badgeW, badgeH, badgeH / 2, color);
+    cardFont(ctx, catSize, 700);
+    ctx.fillStyle = /^(Absoluta|Senior|Súper Senior)$/.test(f.cat) ? "#101826" : "#ffffff";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(f.cat, 302, centro);
+    cardFitted(ctx, f.mun, 418, centro, 94, munSize, CARD_COLORS.muted, "left", 500);
+  });
+
+  // Pie: nota a la izquierda y emblema del club a la derecha.
+  ctx.fillStyle = "rgba(255,213,79,.35)"; ctx.fillRect(28, 886, 484, 1);
+  cardFont(ctx, 11, 500); ctx.fillStyle = CARD_COLORS.dim;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText("Lista provisoria, sujeta a cambios.", 28, 927);
+  const emblem = await loadCardEmblem();
+  if (emblem) {
+    cardRoundRect(ctx, 474, 902, 38, 38, 19, "#152238");
+    const lado = Math.min(emblem.naturalWidth || emblem.width, emblem.naturalHeight || emblem.height);
+    const sx = ((emblem.naturalWidth || emblem.width) - lado) / 2;
+    const sy = ((emblem.naturalHeight || emblem.height) - lado) / 2;
+    ctx.drawImage(emblem, sx, sy, lado, lado, 477, 905, 32, 32);
+  }
+
+  canvas.toBlob(blob => {
+    if (!blob) { toast("No se pudo crear la imagen", "bad"); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `inscritos-${String(d.name).toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast("Imagen lista para el estado de WhatsApp", "good");
+  }, "image/png");
 }
 
 /* ── Inscripciones: pre-registro de torneos futuros ─────────────── */
@@ -2137,6 +2306,7 @@ function renderDraftDetail(d) {
       </div>
       <div class="row" style="margin-top:12px;flex-wrap:wrap">
         <button class="btn btn-primary" onclick="activateDraft(${d.id})">${ic("play")}Activar torneo</button>
+        <button class="btn btn-ghost btn-sm" onclick="downloadDraftCard(${d.id})">${ic("download")}Descargar imagen</button>
         <button class="btn btn-ghost btn-sm" onclick="printDraftListById(${d.id})">${ic("printer")}Imprimir lista</button>
         <button class="btn btn-danger" onclick="deleteDraft(${d.id}, event)">${ic("trash")}Eliminar pre-registro</button>
       </div>

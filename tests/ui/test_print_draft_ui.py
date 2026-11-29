@@ -154,12 +154,12 @@ chk('cabecera con el nombre', R.get('cabecera') == 'Lista Copa Prueba', R.get('c
 meta = R.get('meta') or ''
 for txt in ('Previsto 15/03/2027', 'Suizo', 'Blitz', '5 rondas', '4 inscritos', f'impreso {hoy}'):
     chk('cabecera: ' + txt, txt in meta, meta)
-chk('columnas', R.get('columnas') == ['Nº', 'Nombre', 'Categoría', 'Rating', 'Municipio', 'Asistencia'], R.get('columnas'))
+chk('columnas (sin Rating ni Asistencia)', R.get('columnas') == ['Nº', 'Nombre', 'Categoría', 'Municipio'], R.get('columnas'))
 esperado = [
-    ['1', 'Joaquín Guanipa', 'Sub-18', '1983', 'Coro', '☐'],
-    ['2', 'Jimena Guanipa', 'Sub-14', '1500', 'Coro', '☐'],
-    ['3', 'Michell Chirinos', 'Absoluta', '1500', 'Punto Fijo', '☐'],
-    ['4', 'Nuevo Inscripto', 'Sub-10', '-', 'Falcón', '☐'],
+    ['1', 'Joaquín Guanipa', 'Sub-18', 'Coro'],
+    ['2', 'Jimena Guanipa', 'Sub-14', 'Coro'],
+    ['3', 'Michell Chirinos', 'Absoluta', 'Punto Fijo'],
+    ['4', 'Nuevo Inscripto', 'Sub-10', 'Falcón'],
 ]
 chk(' orden por rating del ritmo, categoría y sin rating al final', R.get('filas') == esperado, R.get('filas'))
 chk('pie de página', R.get('pie') == 'Lista provisoria, sujeta a cambios.', R.get('pie'))

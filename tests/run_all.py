@@ -51,6 +51,7 @@ GRUPOS = {
         ('ui · web pública', 'ui/test_publico_cdp.py'),
         ('ui · pre-registro (interfaz)', 'ui/test_drafts_ui.py'),
         ('ui · imprimir lista de pre-registro', 'ui/test_print_draft_ui.py'),
+        ('ui · cartel PNG para WhatsApp', 'ui/test_draft_card_ui.py'),
         ('ui · subida de fotos (interfaz)', 'ui/test_photo_ui.py'),
         ('ui · criterios en panel e impresión', 'ui/test_mejoras_ui.py'),
     ],
