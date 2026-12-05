@@ -1684,6 +1684,33 @@ const ritmoSvg=r=>{
 
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function cleanTorneoName(n){return(n||'').replace(/\s*\([^)]*\d+[^)]*\)\s*$/,'').trim()}
+// Normaliza un nombre de torneo para comparar (minúsculas, sin acentos).
+function normTorneoName(s){
+  return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+}
+// Devuelve el nombre real ÚNICO que corresponde a `objetivo`, tolerando cambios
+// de nombre en el backend. Si varios torneos comparten el nombre base y solo
+// cambian los paréntesis finales (p. ej. "(Básico Avanzado)" y "(Super Élite)"
+// del mismo día), devuelve null: nunca hay que mezclar clasificaciones.
+function torneoNombreUnico(nombres,objetivo){
+  const norm=normTorneoName;
+  const base=s=>norm(s).replace(/\s*\([^)]*\)\s*$/,'').trim();
+  const target=norm(objetivo);
+  const targetBase=base(objetivo);
+  if(!target)return null;
+  const cands=[...new Set((nombres||[]).filter(n=>n&&(norm(n)===target||base(n)===targetBase)))];
+  return cands.length===1?cands[0]:null;
+}
+// Nombres de torneo que aparecen en todo el histórico.
+function nombresTorneosHistorial(){
+  const out=new Set();
+  if(!data?.historial)return [];
+  for(const hist of Object.values(data.historial)){
+    for(const t of (Array.isArray(hist.torneos)?hist.torneos:[])){if(t&&t.nombre)out.add(t.nombre)}
+    for(const p of (Array.isArray(hist.partidas)?hist.partidas:[])){if(p&&p.torneo)out.add(p.torneo)}
+  }
+  return [...out];
+}
 
 // ─── AVATAR: foto real con fallback automático a iniciales ───
 function initials(name){
@@ -2290,17 +2317,19 @@ function buildTorneoData(navEntry){
     return data.torneo;
   }
   const jugadoresMap=new Map();
+  const nombresHistorial=nombresTorneosHistorial();
   if(data?.historial){
     for(const [playerName,hist] of Object.entries(data.historial)){
       // Filtrar partidas por NOMBRE de torneo (clave única), no por fecha.
       let partidas=(Array.isArray(hist.partidas)?hist.partidas:[]).filter(p=>p.torneo===navEntry.nombre);
       // Bug B fix: si no hay coincidencia exacta (p.ej. el torneo fue renombrado en
-      // el backend), normalizar nombres y reintentar. Mismo truco que openTorneoModal.
+      // el backend), reintentar solo si el nombre es único en el histórico. Antes se
+      // comparaba sin los paréntesis finales y se mezclaban torneos como
+      // "(Básico Avanzado)" y "(Super Élite)" del mismo día.
       if(partidas.length===0&&navEntry.nombre){
-        const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s*\([^)]*\)\s*$/,'').trim();
-        const target=norm(navEntry.nombre);
-        if(target){
-          partidas=(Array.isArray(hist.partidas)?hist.partidas:[]).filter(p=>norm(p.torneo)===target);
+        const real=torneoNombreUnico(nombresHistorial,navEntry.nombre);
+        if(real){
+          partidas=(Array.isArray(hist.partidas)?hist.partidas:[]).filter(p=>p.torneo===real);
         }
       }
       if(partidas.length===0)continue;
@@ -2312,13 +2341,12 @@ function buildTorneoData(navEntry){
         else if(p.res==='1/2'||p.res==='½-½'||p.res==='0.5-0.5')pts+=0.5;
       }
       // Buscar la entrada del torneo en hist.torneos[] para obtener posición oficial.
-      // Bug B fix: si no hay coincidencia exacta, intentar por nombre normalizado.
+      // Bug B fix: si no hay coincidencia exacta, usar el nombre único del histórico.
       let torneoEntry=(Array.isArray(hist.torneos)?hist.torneos:[]).find(t=>t.nombre===navEntry.nombre);
       if(!torneoEntry&&navEntry.nombre){
-        const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s*\([^)]*\)\s*$/,'').trim();
-        const target=norm(navEntry.nombre);
-        if(target){
-          torneoEntry=(Array.isArray(hist.torneos)?hist.torneos:[]).find(t=>norm(t.nombre)===target);
+        const real=torneoNombreUnico(nombresHistorial,navEntry.nombre);
+        if(real){
+          torneoEntry=(Array.isArray(hist.torneos)?hist.torneos:[]).find(t=>t.nombre===real);
         }
       }
       // Buscar categoría/municipio/ELO actual del jugador en data.ranking.
@@ -2946,13 +2974,13 @@ function openTorneoModal(playerName){
     if(hist&&Array.isArray(hist.partidas)){
       games=hist.partidas.filter(g=>g.torneo===torneoName);
       // Bug 3 fix: si no hay coincidencia exacta (p.ej. el torneo fue renombrado en
-      // el backend, como 'Torneo Round Robin I' -> 'Round Robin I'), normalizar nombres
-      // (minusculas, sin acentos, sin parentesis de fecha) y volver a intentar.
+      // el backend, como 'Torneo Round Robin I' -> 'Round Robin I'), reintentar solo
+      // si el nombre es único en el histórico (sin mezclar torneos con paréntesis
+      // distintos del mismo día).
       if(games.length===0&&torneoName){
-        const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s*\([^)]*\)\s*$/,'').trim();
-        const target=norm(torneoName);
-        if(target){
-          games=hist.partidas.filter(g=>norm(g.torneo)===target);
+        const real=torneoNombreUnico(nombresTorneosHistorial(),torneoName);
+        if(real){
+          games=hist.partidas.filter(g=>g.torneo===real);
         }
       }
     }

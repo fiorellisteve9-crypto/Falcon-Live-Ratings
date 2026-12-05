@@ -56,6 +56,7 @@ GRUPOS = {
         ('ui · subida de fotos (interfaz)', 'ui/test_photo_ui.py'),
         ('ui · criterios en panel e impresión', 'ui/test_mejoras_ui.py'),
         ('ui · selector de torneos abiertos', 'ui/test_multitorneo_ui.py'),
+        ('ui · torneos con nombre base igual', 'ui/test_torneos_mismo_nombre.py'),
     ],
     # El ensayo completo tarda varios minutos (juega tres torneos de punta a
     # punta), por eso va aparte: `python3 tests/run_all.py --grupo ensayo`.
