@@ -304,11 +304,33 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
 .rk-chg.down{color:var(--red)}
 .rk-chg.flat{color:var(--text3)}
 .pinfo{flex:1;min-width:0}
-.trow-tb{display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:10px;color:var(--text3);
-  font-variant-numeric:tabular-nums}
-.trow-tb b{color:var(--text2);font-weight:700}
-.pname{font-size:12.5px;font-weight:500;color:var(--text);white-space:nowrap;
+/* Línea de desempates: todo en una sola línea, siglas apagadas y valores
+   en claro/negrita, separados por un punto medio tenue. */
+.trow-tb{display:flex;gap:0;flex-wrap:nowrap;margin-top:4px;font-size:11px;
+  color:#e0e0e0;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.trow-tb>span{display:inline-flex;align-items:baseline;gap:3px}
+.trow-tb>span:not(:last-child)::after{content:'·';color:#555;margin:0 5px;font-weight:400}
+.trow-tb b{color:#888;font-size:9.5px;font-weight:600;letter-spacing:.2px}
+.trow-tb .tb-val{color:#e0e0e0;font-weight:600}
+.pname{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
+/* Nombre + categoría/municipio + badge en la misma línea (con salto limpio
+   a una segunda línea si el ancho del móvil no alcanza). */
+.pname-line{display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;min-width:0}
+.pmeta{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+.pmun{font-size:9.5px;font-weight:600;color:#8a8a8a;white-space:nowrap}
+/* Columna de puntos: número protagonista + etiqueta PTS discreta. */
+.tpts{flex-shrink:0;min-width:38px;display:flex;flex-direction:column;
+  align-items:flex-end;line-height:1;text-align:right}
+.tpts-num{display:flex;align-items:baseline;gap:1px}
+.tpts-main{font-size:15px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.tpts-tot{font-size:10px;font-weight:600;color:var(--text3)}
+.tpts-lbl{font-size:7px;font-weight:700;letter-spacing:.14em;color:#666;margin-top:2px}
+/* Puntos y rating comparten rejilla para que sus líneas base coincidan. */
+#torneoWrap .tright{display:flex;align-items:flex-start;gap:8px;flex-shrink:0}
+#torneoWrap .tpts-main,#torneoWrap .prating{line-height:17px}
+#torneoWrap .tpts-lbl,#torneoWrap .pdelta{line-height:10px;margin-top:1px}
+#torneoWrap .pstats{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
 .pname.champ{font-weight:700;color:#fff}
 .ptag{font-size:8.5px;font-weight:700;padding:1px 4px;border-radius:3px;display:inline-block}
 .ptag.mtag{background:#242424;color:var(--text3);font-weight:600}
@@ -325,10 +347,42 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
 /* Badge flotante sobre el jugador #1 en la lista del torneo.
    Muestra "Líder" si el torneo está activo, "Ganador" si está finalizado.
    Es un complemento visual al label condicional del resumen del torneo. */
-.top-badge{display:inline-flex;align-items:center;gap:4px;font-size:8.5px;font-weight:800;
-  padding:1px 5px;border-radius:999px;line-height:1.4;
+.top-badge{display:inline-flex;align-items:center;gap:3px;font-size:8px;font-weight:800;
+  padding:1px 6px;border-radius:999px;line-height:1.5;
   background:rgba(255,213,79,.16);color:var(--gold);
-  margin-bottom:4px;text-transform:uppercase;letter-spacing:.35px}
+  margin-bottom:0;text-transform:uppercase;letter-spacing:.35px;white-space:nowrap}
+/* ── V3.4 · Tarjetas de la clasificación del torneo ── */
+#torneoWrap{padding:10px 0 60px}
+#torneoWrap .trow{flex-wrap:wrap;background:#161618;border:1px solid #232327;
+  border-radius:12px;margin:0 10px 8px;padding:10px 12px;gap:8px;
+  box-shadow:0 1px 2px rgba(0,0,0,.28)}
+#torneoWrap .trow:hover{background:#1c1c20;border-color:#303036}
+#torneoWrap .trow::before{display:none}
+#torneoWrap .trow:focus-visible{border-radius:12px}
+#torneoWrap .trow.is-champ{background:linear-gradient(100deg,rgba(255,213,79,.10),#161618 42%);
+  border-color:rgba(255,213,79,.38);
+  box-shadow:inset 0 0 0 1px rgba(255,213,79,.10),0 2px 12px rgba(0,0,0,.30)}
+#torneoWrap .trow.is-champ .avatar{box-shadow:0 0 0 2px var(--gold),0 0 12px rgba(255,213,79,.35)}
+#torneoWrap .trow-tb{flex:0 0 100%;padding-left:66px;margin-top:5px}
+.list-hdr.t-hdr{padding-left:22px;padding-right:22px}
+/* En la cabecera del torneo, PTS y RATING comparten altura de línea exacta. */
+.list-hdr.t-hdr .lh-pts,.list-hdr.t-hdr .lh-rating{padding:0;line-height:14px}
+.list-hdr.t-hdr .lh-stats{height:14px;justify-content:flex-start}
+@media(max-width:470px){
+  /* El texto "Ganador/Líder" no cabe junto al nombre: se sustituye por un
+     trofeo sobre la esquina del avatar, sin empujar la línea del nombre. */
+  .top-badge{display:none}
+  #torneoWrap .trow.is-champ::after{content:'🏆';position:absolute;left:56px;top:5px;
+    font-size:10px;line-height:1;pointer-events:none;
+    filter:drop-shadow(0 1px 2px rgba(0,0,0,.9))}
+}
+@media(max-width:380px){
+  #torneoWrap .trow{padding:8px 10px;margin:0 6px 7px}
+  .list-hdr.t-hdr{padding-left:16px;padding-right:16px}
+  #torneoWrap .trow-tb{padding-left:64px;font-size:9.5px}
+  .trow-tb b{font-size:8.5px}
+  .pname{font-size:12px}
+}
 .spark{flex-shrink:0}
 .pstats{text-align:right;flex-shrink:0;min-width:44px}
 .prating{font-size:14px;font-weight:700;color:#4fc3f7;font-variant-numeric:tabular-nums}
@@ -1853,10 +1907,10 @@ function listHeaderHtml(isTorneo){
     // La tabla de torneo es posicional (por puntos): etiquetas fijas.
     // Estructura espejo de .trow: rank(20) + avatar(30) + nombre(flex) +
     // pts(~40) + pstats(rating+delta apilados). Sin chevron final.
-    return '<div class="list-hdr" aria-hidden="true">'+
+    return '<div class="list-hdr t-hdr" aria-hidden="true">'+
       '<span class="lh-rank">#</span><span class="lh-avatar"></span>'+
       '<span class="lh-name">Jugador</span><span class="lh-pts">Pts</span>'+
-      '<span class="lh-stats"><span class="lh-rating">Rating</span><span class="lh-delta">+/-</span></span>'+
+      '<span class="lh-stats"><span class="lh-rating">Rating</span></span>'+
       '</div>';
   }
   // Ranking: columnas ordenables. Estructura espejo de .prow: rank(20) +
@@ -2423,10 +2477,13 @@ function renderTorneo(el){
     const rj=p.rj||t.rondas_totales;
     const c=catColor(p.cat);
     const catTt=(p.cat&&p.cat!=='-')?`<span class="ptag" style="background:${c.bg};color:${c.fg}">${esc(p.cat)}</span>`:'';
-    const munTt=(p.mun&&p.mun!=='-')?`<span class="ptag mtag">${esc(p.mun)}</span>`:'';
+    const munTt=(p.mun&&p.mun!=='-')?`<span class="pmun">${esc(p.mun)}</span>`:'';
     const isChamp=t.finalizado&&p.r===1;
-    // Badge flotante sobre el jugador #1: "Líder" si activo, "Ganador" si finalizado.
-    const topBadge=(p.r===1)?`<div class="top-badge">${esc(t.finalizado?'Ganador':'Líder')}</div>`:'';
+    // Badge del jugador #1 ahora va en la misma línea del nombre: "Líder" si
+    // el torneo sigue activo, "Ganador" si ya terminó. En móvil se muestra
+    // solo el trofeo para que la línea del nombre no se parta.
+    const badgeTxt=t.finalizado?'Ganador':'Líder';
+    const topBadge=(p.r===1)?`<span class="top-badge" title="${badgeTxt}" aria-label="${badgeTxt}">🏆<span class="tb-word">${badgeTxt}</span></span>`:'';
     // v3: teclado + aria
     const ariaLbl=`${esc(p.n)}, ${p.r===1?(t.finalizado?'ganador':'líder'):'puesto '+p.r}, ${ptsStr} de ${rj} puntos, rating ${p.e||'—'}`;
     // Desempates que aplican a este torneo (los mismos que usa el panel).
@@ -2436,23 +2493,30 @@ function renderTorneo(el){
       ? '<div class="trow-tb">'+critT.map(c=>{
           const v=desT[c.key];
           const txt=v===undefined?'':(Math.round(v*10)/10);
-          return '<span><b>'+esc(c.label)+'</b> '+esc(txt)+'</span>';
+          return '<span><b>'+esc(c.label)+'</b> <span class="tb-val">'+esc(txt)+'</span></span>';
         }).join('')+'</div>'
       : '';
-    h+=`<div class="trow" data-player="${esc(p.n)}" data-rhythm="${esc(t.ritmo||'')}" data-search="${esc(p.n.toLowerCase())}" role="button" tabindex="0" aria-label="${ariaLbl}">
+    h+=`<div class="trow${p.r===1?' is-champ':''}" data-player="${esc(p.n)}" data-rhythm="${esc(t.ritmo||'')}" data-search="${esc(p.n.toLowerCase())}" role="button" tabindex="0" aria-label="${ariaLbl}">
       <div class="rankbox"><div class="rk-n ${rc(p.r)}">${p.r}</div></div>
       ${avatarHtml(p)}
       <div class="pinfo">
-        ${topBadge}
-        <div class="pname${isChamp?' champ':''}">${esc(p.n)}</div>
-        <div class="tags-row">${catTt}${munTt}</div>
-        ${desempatesTxt}
+        <div class="pname-line">
+          <span class="pname${isChamp?' champ':''}">${esc(p.n)}</span>
+          ${(catTt||munTt)?`<span class="pmeta">${catTt}${munTt}</span>`:''}
+          ${topBadge}
+        </div>
       </div>
-      <div style="text-align:right;flex-shrink:0;min-width:36px;font-size:12px;font-weight:600;color:var(--text2)">${ptsStr}<span style="color:var(--text3)">/${rj}</span></div>
-      <div class="pstats">
-        <div class="prating">${p.e||'—'}</div>
-        <div class="pdelta ${vClass(p.v)}">${fmtVariacion(p.v)}</div>
+      <div class="tright">
+        <div class="tpts">
+          <span class="tpts-num"><span class="tpts-main">${ptsStr}</span><span class="tpts-tot">/${rj}</span></span>
+          <span class="tpts-lbl">PTS</span>
+        </div>
+        <div class="pstats">
+          <div class="prating">${p.e||'—'}</div>
+          <div class="pdelta ${vClass(p.v)}">${fmtVariacion(p.v)}</div>
+        </div>
       </div>
+      ${desempatesTxt}
     </div>`;
   }
   h+='<div class="empty-wrap hidden" id="torneoEmptyMsg"><p id="torneoEmptyText"></p>'+

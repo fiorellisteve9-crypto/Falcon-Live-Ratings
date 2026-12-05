@@ -78,6 +78,32 @@ try:
     chk('la fila muestra los desempates', bool(line), line)
     chk('incluye DE y SB y W', 'DE' in line and 'SB' in line and 'W' in line, line)
     chk('no incluye Pts (ya está aparte)', 'Pts' not in line, line)
+    # Tarjeta del torneo: desempates en una sola línea, siglas apagadas y
+    # valores claros, categoría/municipio junto al nombre y puntos con etiqueta.
+    tb=c.evaluate("(()=>{const e=document.querySelector('.trow-tb');return e?{sw:e.scrollWidth,cw:e.clientWidth}:null})()")
+    chk('desempates en una sola línea', bool(tb) and tb['sw'] <= tb['cw'] + 2, tb)
+    est=c.evaluate("""(()=>{const e=document.querySelector('.trow-tb span');if(!e)return null;
+      const b=e.querySelector('b'),v=e.querySelector('.tb-val');
+      return {lb:getComputedStyle(b).color,lw:getComputedStyle(b).fontWeight,
+              vc:getComputedStyle(v).color,vw:getComputedStyle(v).fontWeight};})()""")
+    chk('siglas de desempate apagadas', bool(est) and est['lb']=='rgb(136, 136, 136)', est)
+    chk('valores de desempate claros y en negrita',
+        bool(est) and est['vc']=='rgb(224, 224, 224)' and int(est['vw']) >= 600, est)
+    chk('categoría y municipio junto al nombre',
+        c.evaluate("!!document.querySelector('.pname-line .pmeta')") is True)
+    chk('puntos con etiqueta PTS',
+        c.evaluate("(()=>{const e=document.querySelector('.tpts-lbl');return !!e&&e.textContent.trim()==='PTS';})()") is True)
+    cab=c.evaluate("""(()=>{const p=document.querySelector('.list-hdr .lh-pts'),r=document.querySelector('.list-hdr .lh-rating');
+      if(!p||!r)return null;const a=p.getBoundingClientRect(),b=r.getBoundingClientRect();
+      return {pt:a.top,rt:b.top,pb:a.bottom,rb:b.bottom};})()""")
+    chk('PTS y RATING a la misma altura',
+        bool(cab) and abs(cab['pt']-cab['rt']) <= 1 and abs(cab['pb']-cab['rb']) <= 1, cab)
+    tarjeta=c.evaluate("""(()=>{const e=document.querySelector('.trow');const s=getComputedStyle(e);
+      return {r:s.borderRadius,bg:s.backgroundColor,bgi:s.backgroundImage,
+              pad:s.paddingTop+' '+s.paddingBottom};})()""")
+    chk('cada fila es una tarjeta redondeada',
+        bool(tarjeta) and tarjeta['r']=='12px' and
+        (tarjeta['bg']=='rgb(22, 22, 24)' or 'linear-gradient' in tarjeta['bgi']), tarjeta)
     # En una visita nueva debe abrir el torneo MÁS RECIENTE, no el más antiguo.
     visible=c.evaluate("(()=>{const e=document.querySelector('.tp-name');return e?e.textContent.trim():''})()")
     actual=c.evaluate("fetch('/api?action=live').then(r=>r.json()).then(j=>j.torneo?j.torneo.nombre:'')")
