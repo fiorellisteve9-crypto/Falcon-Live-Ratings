@@ -2272,17 +2272,26 @@ function buildTorneoData(navEntry){
       });
     }
   }
-  // Si tenemos posiciones oficiales en hist.torneos[], usarlas como orden primario.
-  // Ordenar: por posición oficial (si existe) ASC, fallback a pts DESC, fallback a ELO DESC.
+  // Orden: usar los desempates reales del torneo cuando existen. El campo
+  // pos del historial guarda el puesto compartido ("3/12") para empates, así
+  // que por sí solo no deshace empates; por eso solo se usa como último
+  // recurso cuando no hay desempates.
+  const criterios=(data&&data.criterios_torneos)?(data.criterios_torneos[navEntry.nombre]||[]):[];
   const jugadores=Array.from(jugadoresMap.values()).sort((a,b)=>{
-    // Si ambos tienen pos oficial, comparar por número de posición.
+    if(criterios.length && a.desempates && b.desempates){
+      for(const c of criterios){
+        const ka=c.key;
+        const va = ka==='puntos' ? (a.pts||0) : (Number(a.desempates[ka])||0);
+        const vb = ka==='puntos' ? (b.pts||0) : (Number(b.desempates[ka])||0);
+        if(vb!==va) return vb-va;
+      }
+      return (b.e||0)-(a.e||0);
+    }
     const posA=a.pos?parseInt(a.pos):null;
     const posB=b.pos?parseInt(b.pos):null;
     if(posA!=null&&posB!=null&&posA!==posB)return posA-posB;
-    // Si solo uno tiene pos oficial, ese va primero.
     if(posA!=null&&posB==null)return -1;
     if(posB!=null&&posA==null)return 1;
-    // Sin pos oficial: ordenar por pts DESC, luego ELO DESC.
     if(b.pts!==a.pts)return b.pts-a.pts;
     return (b.e||0)-(a.e||0);
   });
@@ -2294,7 +2303,7 @@ function buildTorneoData(navEntry){
     rondas_totales:navEntry.rondas_totales||0,
     finalizado:navEntry.finalizado,
     // Criterios de desempate que aplican a este torneo.
-    criterios:(data&&data.criterios_torneos)?(data.criterios_torneos[navEntry.nombre]||[]):[],
+    criterios:criterios,
     jugadores:jugadores
   };
 }
