@@ -106,6 +106,13 @@ nav.tabs::-webkit-scrollbar{display:none}
 .tab.active svg{opacity:1;color:var(--green)}
 main{max-width:760px;margin:0 auto;padding:16px;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 .card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s4);margin-bottom:var(--s3)}
+.tour-pick{padding:12px 14px}
+.tour-pick .row{margin-bottom:8px}
+.tour-sel{font-weight:600}
+.tour-pick-note{margin-top:6px}
+.lock-banner{display:flex;gap:10px;align-items:flex-start;border-color:rgba(255,183,77,.35);background:rgba(255,183,77,.07)}
+.lock-banner .ic{width:18px;height:18px;flex:0 0 auto;color:var(--gold);margin-top:1px}
+.lock-banner b{color:var(--gold)}
 .card h2{font-size:var(--t5);margin-bottom:2px;letter-spacing:-.2px}
 .card h3{font-size:var(--t2);font-weight:700;text-transform:uppercase;letter-spacing:.6px;
   color:var(--gold);margin-bottom:var(--s2)}
@@ -396,6 +403,11 @@ let matchListRhythm = "Todos";
 let lastUpdate = null;
 let playerForm = {name:"", mun:"Falcón", cat:"-", birth:"", foto:"", rhythm:"Blitz", rating:"", rd:"", dirty:false};
 let draftsSel = null;         // pre-registro abierto (id)
+let selectedTournamentId = null;  // torneo abierto elegido en el selector
+let lockId = null;            // torneo bloqueado por esta sesión
+let lockTimer = null;         // latido del bloqueo
+const LOCK_HEARTBEAT_MS = 25000;
+const MAX_OPEN_TOURNAMENTS = 4;
 let playerSort = { key: "name", dir: 1 };   // orden de la tabla de jugadores
 let draftNew = {name:"", type:1, rhythm:"Blitz", date:"", rounds:""};
 let draftAdd = {playerId:"", name:"", cat:"-", mun:"Falcón"};
@@ -481,12 +493,13 @@ function clearSession() {
   localStorage.removeItem("falconAdminName");
 }
 
-async function api(action, extra = {}) {
+async function api(action, extra = {}, opts = {}) {
   const headers = {"Content-Type": "application/json"};
   if (token) headers["x-token"] = token;
   const res = await fetch(API, {
     method: "POST",
     headers,
+    keepalive: !!opts.keepalive,
     body: JSON.stringify(Object.assign({action}, extra))
   });
   let data = {};
@@ -546,6 +559,7 @@ const ICON_PATHS = {
   clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12l2 2 4-4"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
 };
 function ic(name) {
@@ -593,7 +607,9 @@ function setTab(k) {
   tab = k;
   historyTournament = null;
   if (k !== "inscripciones") draftsSel = null;
+  if (k !== "torneo") releaseLock();
   render(false);
+  if (k === "torneo") syncLock();
   if (cambiando) {
     const app = el("#app");
     if (app) { app.classList.remove("view-enter"); void app.offsetWidth; app.classList.add("view-enter"); }
@@ -631,7 +647,12 @@ function render(keepScroll = true) {
   else if (tab === "jugadores") html = renderJugadores();
   else if (tab === "historial") html = renderHistorial();
   else if (tab === "ajustes") html = renderAjustes();
+  const guiaAbierta = !!document.querySelector("#guiaTorneo[open]");
   el("#app").innerHTML = html;
+  if (guiaAbierta) {
+    const g = document.getElementById("guiaTorneo");
+    if (g) g.open = true;
+  }
   if (tab === "nuevo" && newQuery) filterPlayers(newQuery);
   saveDraft();
   setHeaderH();
@@ -639,8 +660,11 @@ function render(keepScroll = true) {
 }
 
 async function loadDashboard() {
-  dashboard = await api("dashboard");
+  const extra = selectedTournamentId ? {tournament_id: selectedTournamentId} : {};
+  dashboard = await api("dashboard", extra);
+  if (!selectedTournamentId && dashboard.current) selectedTournamentId = dashboard.current.id;
   lastUpdate = new Date().toTimeString().slice(0, 5);
+  await syncLock();
   render(false);
 }
 
@@ -840,6 +864,7 @@ async function doSetup(ev) {
 }
 
 async function logout() {
+  try { await releaseLock(); } catch (e) {}
   try { await api("logout"); } catch (e) {}
   clearSession();
   showLogin();
@@ -954,8 +979,8 @@ function renderTournamentDetail(t, readonly) {
       </div>
       ${!t.finished ? `<div class="actions">
         <div class="actions-main">
-          ${canPair ? `<button class="btn btn-primary" onclick="pairRound(event)" ${t.pending > 0 ? "disabled" : ""}>${ic("shuffle")}Emparejar ronda ${nr}</button>` : ""}
-          <button class="btn btn-danger" onclick="closeTournament(event)" ${t.pending > 0 ? "disabled" : ""}>${ic("flag")}Cerrar torneo</button>
+          ${canPair ? `<button class="btn btn-primary" onclick="pairRound(event)" ${(t.pending > 0 || readonly) ? "disabled" : ""}${readonly ? ' title="Torneo en edición por otra sesión"' : ""}>${ic("shuffle")}Emparejar ronda ${nr}</button>` : ""}
+          <button class="btn btn-danger" onclick="closeTournament(event)" ${(t.pending > 0 || readonly) ? "disabled" : ""}${readonly ? ' title="Torneo en edición por otra sesión"' : ""}>${ic("flag")}Cerrar torneo</button>
         </div>
         <div class="actions-aux">
           <button class="btn btn-ghost btn-sm" onclick="setTab('nuevo')">${ic("plus")}Nuevo torneo</button>
@@ -1342,12 +1367,180 @@ function abrirGuiaTorneo() {
     g.scrollIntoView({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
   }
 }
+/* ── Varios torneos abiertos: selector y bloqueo por torneo ─────── */
+function openTournaments() {
+  return (dashboard && Array.isArray(dashboard.abiertos)) ? dashboard.abiertos : [];
+}
+
+function currentOpenTournament() {
+  if (!dashboard || !dashboard.current) return null;
+  return openTournaments().find(t => Number(t.id) === Number(dashboard.current.id)) || null;
+}
+
+function setLock(id, lock) {
+  if (!dashboard || !Array.isArray(dashboard.abiertos)) return;
+  const item = dashboard.abiertos.find(t => Number(t.id) === Number(id));
+  if (item) item.lock = lock || null;
+}
+
+function lockLabel(t) {
+  if (!t || !t.lock) return "";
+  if (t.lock.mine) return "En edición por ti";
+  return "En edición por " + (t.lock.name || "otra sesión");
+}
+
+function renderTournamentSelector() {
+  const list = openTournaments();
+  if (!list.length) return "";
+  const currentId = dashboard && dashboard.current ? Number(dashboard.current.id) : 0;
+  const t = dashboard.current;
+  const enLista = list.some(x => Number(x.id) === currentId);
+  const options = list.map(x => {
+    const sufijo = x.lock && !x.lock.mine ? " · en edición" : "";
+    return `<option value="${x.id}" ${Number(x.id) === currentId ? "selected" : ""}>`
+      + `${esc(x.name)} · ${esc(x.rhythm)} · R${x.round_current}/${x.rounds_total}${sufijo}</option>`;
+  }).join("");
+  const extra = (!enLista && t)
+    ? `<option value="" selected disabled>${esc(t.name)}${t.finished ? " (finalizado)" : ""}</option>`
+    : "";
+  return `<div class="card tour-pick">
+    <div class="row between">
+      <label class="small muted" for="tourSel">Torneo en gestión</label>
+      <span class="pill">${list.length} de ${MAX_OPEN_TOURNAMENTS} abiertos</span>
+    </div>
+    <select id="tourSel" class="input tour-sel" onchange="pickTournament(this.value)">
+      ${extra}${options}
+    </select>
+    <div class="small muted tour-pick-note">Los demás torneos siguen abiertos; cambia aquí para gestionarlos.</div>
+  </div>`;
+}
+
+function renderLockBanner(t) {
+  if (!t || !t.lock || t.lock.mine || t.finished) return "";
+  return `<div class="card lock-banner" role="status">
+    ${ic("lock")}
+    <div><b>${esc(t.lock.name || "Otra sesión")}</b> está editando este torneo.
+      <span class="small muted">Puedes consultarlo, pero no guardar cambios hasta que lo cierre.</span>
+    </div>
+  </div>`;
+}
+
+async function acquireLock(id) {
+  const t = openTournaments().find(x => Number(x.id) === Number(id));
+  if (t && t.lock && !t.lock.mine) { stopLockHeartbeat(); lockId = null; return false; }
+  try {
+    const r = await api("lock_acquire", {tournament_id: Number(id), label: adminName});
+    setLock(id, r.lock);
+    lockId = Number(id);
+    startLockHeartbeat(r.lock);
+    return true;
+  } catch (e) {
+    const lock = (e.data && e.data.lock) || {mine: false, name: ""};
+    setLock(id, lock);
+    stopLockHeartbeat();
+    lockId = null;
+    toast(cleanMessage(e), "bad");
+    return false;
+  }
+}
+
+async function syncLock() {
+  if (!dashboard) return;
+  const t = currentOpenTournament();
+  if (lockId && (tab !== "torneo" || !t || Number(t.id) !== Number(lockId))) {
+    await releaseLock();
+  }
+  if (tab !== "torneo" || !t) { stopLockHeartbeat(); return; }
+  if (t.lock && t.lock.mine) {
+    lockId = Number(t.id);
+    startLockHeartbeat(t.lock);
+    return;
+  }
+  if (t.lock && !t.lock.mine) { stopLockHeartbeat(); lockId = null; return; }
+  await acquireLock(t.id);
+}
+
+function startLockHeartbeat(lock) {
+  stopLockHeartbeat();
+  const ms = (lock && lock.heartbeat ? Number(lock.heartbeat) : LOCK_HEARTBEAT_MS / 1000) * 1000;
+  lockTimer = setInterval(async () => {
+    if (!lockId || tab !== "torneo") return;
+    const id = lockId;
+    try {
+      const r = await api("lock_ping", {tournament_id: id, label: adminName});
+      setLock(id, r.lock);
+    } catch (e) {
+      const info = (e.data && e.data.lock) || {mine: false, name: ""};
+      setLock(id, info);
+      stopLockHeartbeat();
+      lockId = null;
+      toast(cleanMessage(e), "bad");
+      render(true);
+    }
+  }, ms);
+}
+
+function stopLockHeartbeat() {
+  if (lockTimer) { clearInterval(lockTimer); lockTimer = null; }
+}
+
+async function releaseLock(keepalive) {
+  const id = lockId;
+  stopLockHeartbeat();
+  lockId = null;
+  if (!id) return;
+  setLock(id, null);
+  try { await api("lock_release", {tournament_id: id}, {keepalive: !!keepalive}); }
+  catch (e) {}
+}
+
+async function pickTournament(id) {
+  id = Number(id || 0);
+  if (!id) return;
+  if (dashboard && dashboard.current && Number(dashboard.current.id) === id) return;
+  selectedTournamentId = id;
+  try { await loadDashboard(); }
+  catch (e) { toast(cleanMessage(e), "bad"); }
+}
+
+function tournamentLocked(t) {
+  if (!t) return false;
+  const sum = openTournaments().find(x => Number(x.id) === Number(t.id));
+  return !!(sum && sum.lock && !sum.lock.mine);
+}
+
+function ensureEditable(t) {
+  const target = t || (dashboard && dashboard.current);
+  if (!target) return false;
+  if (tournamentLocked(target)) {
+    const sum = openTournaments().find(x => Number(x.id) === Number(target.id));
+    const quien = (sum && sum.lock && sum.lock.name) || "otra sesión";
+    toast(`«${target.name || "Este torneo"}» está en edición por ${quien}.`, "bad");
+    return false;
+  }
+  return true;
+}
+
+async function handleLockError(e) {
+  if (e && e.status === 409 && e.data && e.data.lock) {
+    toast(cleanMessage(e), "bad");
+    try { await loadDashboard(); } catch (ignored) {}
+    return true;
+  }
+  return false;
+}
+
 function renderTorneo() {
+  const selector = renderTournamentSelector();
   if (!dashboard.current) {
-    return renderGuiaTorneo() + `<div class="card"><div class="empty">${IC_TROPHY}<span>No hay ningún torneo todavía.</span>
+    return selector + renderGuiaTorneo() + `<div class="card"><div class="empty">${IC_TROPHY}<span>No hay ningún torneo todavía.</span>
       <button class="btn btn-primary" onclick="setTab('nuevo')">${ic("plus")}Crear el primero</button></div></div>`;
   }
-  return renderGuiaTorneo() + renderTournamentDetail(dashboard.current, false);
+  const t = dashboard.current;
+  const sum = openTournaments().find(x => Number(x.id) === Number(t.id));
+  if (sum) t.lock = sum.lock || null;
+  const locked = !!(sum && sum.lock && !sum.lock.mine && !t.finished);
+  return selector + renderLockBanner(t) + renderGuiaTorneo() + renderTournamentDetail(t, locked);
 }
 
 async function reload() {
@@ -1357,6 +1550,7 @@ async function reload() {
 
 async function saveResult(gameId, value, ev) {
   if (!dashboard.current || dashboard.current.finished) return;
+  if (!ensureEditable()) return;
   const btn = ev && ev.currentTarget;
   if (!beginBusy(btn, "...")) return;
   try {
@@ -1366,12 +1560,15 @@ async function saveResult(gameId, value, ev) {
     });
     dashboard = r.dashboard;
     render();
-  } catch (e) { toast(cleanMessage(e), "bad"); }
+  } catch (e) {
+    if (!(await handleLockError(e))) toast(cleanMessage(e), "bad");
+  }
   finally { endBusy(btn); }
 }
 
 async function pairRound(ev) {
   if (!dashboard.current) return;
+  if (!ensureEditable()) return;
   const t = dashboard.current;
   const ok = await uiModal({
     title: "Emparejar ronda",
@@ -1389,7 +1586,7 @@ async function pairRound(ev) {
   } catch (e) {
     if (e.status === 409 && e.data && e.data.pending) {
       toast(`Faltan ${e.data.pending.length} resultados en la ronda actual.`, "bad");
-    } else {
+    } else if (!(await handleLockError(e))) {
       toast(cleanMessage(e), "bad");
     }
   }
@@ -1398,6 +1595,7 @@ async function pairRound(ev) {
 
 async function closeTournament(ev) {
   if (!dashboard.current) return;
+  if (!ensureEditable()) return;
   const ok = await uiModal({
     title: "Cerrar torneo",
     body: "¿Cerrar el torneo? <b>No se podrán añadir más resultados.</b>",
@@ -1409,12 +1607,14 @@ async function closeTournament(ev) {
   try {
     const r = await api("tournament_close", {tournament_id: dashboard.current.id});
     dashboard = r.dashboard;
-    render(false);
+    selectedTournamentId = null;
+    await releaseLock();
+    await loadDashboard();
     toast("Torneo finalizado", "good");
   } catch (e) {
     if (e.status === 409 && e.data && e.data.pending) {
       toast(`Faltan ${e.data.pending.length} resultados.`, "bad");
-    } else {
+    } else if (!(await handleLockError(e))) {
       toast(cleanMessage(e), "bad");
     }
   }
@@ -1423,6 +1623,7 @@ async function closeTournament(ev) {
 
 async function withdrawPlayer(playerId, ev) {
   if (!dashboard.current) return;
+  if (!ensureEditable()) return;
   const part = (dashboard.current.participants || []).find(p => p.player_id === playerId);
   const name = part ? part.name : "este jugador";
   const ok = await uiModal({
@@ -1438,7 +1639,9 @@ async function withdrawPlayer(playerId, ev) {
     dashboard = r.dashboard;
     render();
     toast("Jugador retirado");
-  } catch (e) { toast(cleanMessage(e), "bad"); }
+  } catch (e) {
+    if (!(await handleLockError(e))) toast(cleanMessage(e), "bad");
+  }
   finally { endBusy(btn); }
 }
 
@@ -2965,6 +3168,7 @@ function ultimaCopia() {
 
 async function deleteTournament(id, ev) {
   const t = (dashboard.tournaments || []).find(x => Number(x.id) === Number(id));
+  if (!ensureEditable(t)) return;
   const name = t ? t.name : "este torneo";
   const res = await uiModal({
     title: "Eliminar torneo",
@@ -2982,10 +3186,14 @@ async function deleteTournament(id, ev) {
     await downloadBackup(true);
     const r = await api("tournament_delete", {tournament_id: id, confirm: true});
     dashboard = r.dashboard;
+    if (Number(lockId) === Number(id)) await releaseLock();
+    selectedTournamentId = dashboard.current ? dashboard.current.id : null;
     if (historyTournament && Number(historyTournament.id) === Number(id)) historyTournament = null;
     render();
     toast("Torneo eliminado", "good");
-  } catch (e) { toast(cleanMessage(e), "bad"); }
+  } catch (e) {
+    if (!(await handleLockError(e))) toast(cleanMessage(e), "bad");
+  }
   finally { endBusy(btn); }
 }
 
@@ -3072,6 +3280,14 @@ async function boot() {
 }
 
 boot();
+
+/* Al cerrar o refrescar la pestaña se libera el torneo en edición. */
+window.addEventListener("pagehide", () => { releaseLock(true); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && dashboard && tab === "torneo") {
+    syncLock().then(() => render(true)).catch(() => {});
+  }
+});
 </script>
 <script>
 /* PWA: service worker (el panel se puede instalar aparte con su manifest) */

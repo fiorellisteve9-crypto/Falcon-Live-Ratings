@@ -325,6 +325,28 @@ def create_tournament(state, name, type_, rhythm, rounds_total=None, player_ids=
             ids.append(pid)
     if len(ids) < 2:
         raise TournamentError("Se necesitan al menos 2 jugadores")
+
+    # Reglas de varios torneos abiertos: como máximo 4 y un jugador no puede
+    # competir en dos a la vez (sus partidas y ratings se cruzarían).
+    abiertos = [t for t in state.get("tournaments", [])
+                if not t.get("draft") and not t.get("finished")]
+    if len(abiertos) >= 4:
+        raise TournamentError("Ya hay 4 torneos abiertos. Cierra uno antes de abrir otro.")
+    for other in abiertos:
+        en_otro = {int(p.get("player_id")) for p in other.get("participants", [])}
+        choque = [pid for pid in ids if pid in en_otro]
+        if choque:
+            nombres = []
+            for pid in choque:
+                player = player_by_id(state, pid)
+                nombres.append(player.get("name", f"Jugador {pid}") if player else f"Jugador {pid}")
+            quien = ", ".join(nombres)
+            verbo = "ya compite" if len(nombres) == 1 else "ya compiten"
+            raise TournamentError(
+                f"{quien} {verbo} en «{other.get('name','otro torneo')}». "
+                "No puede estar en dos torneos abiertos a la vez."
+            )
+
     players = []
     for pid in ids:
         player = player_by_id(state, pid)

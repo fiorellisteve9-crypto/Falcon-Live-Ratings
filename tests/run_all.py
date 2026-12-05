@@ -39,6 +39,7 @@ GRUPOS = {
         ('api · snapshot público (se regenera al cambiar el formato)', 'api/test_live_snapshot.py'),
         ('api · ocultar un jugador del ranking', 'api/test_hidden_player.py'),
         ('api · categoría por año de nacimiento', 'api/test_categoria_nacimiento.py'),
+        ('api · varios torneos abiertos y bloqueo', 'api/test_multitorneo.py'),
     ],
     'ui': [
         ('ui · auditoría visual del panel', 'ui/audit_visual_admin.py'),
@@ -54,6 +55,7 @@ GRUPOS = {
         ('ui · cartel PNG para WhatsApp', 'ui/test_draft_card_ui.py'),
         ('ui · subida de fotos (interfaz)', 'ui/test_photo_ui.py'),
         ('ui · criterios en panel e impresión', 'ui/test_mejoras_ui.py'),
+        ('ui · selector de torneos abiertos', 'ui/test_multitorneo_ui.py'),
     ],
     # El ensayo completo tarda varios minutos (juega tres torneos de punta a
     # punta), por eso va aparte: `python3 tests/run_all.py --grupo ensayo`.

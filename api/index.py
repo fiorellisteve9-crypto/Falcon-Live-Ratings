@@ -30,12 +30,17 @@ VERSION = "0.3.0"
 MAX_BODY = 6_000_000
 MAX_PHOTO_BYTES = 3_000_000
 PHOTO_MIMES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+# Bloqueo por torneo: si una sesión deja de latir durante este tiempo, el
+# torneo queda libre para que otro administrador lo edite.
+LOCK_TTL = 90
+LOCK_HEARTBEAT = 25
 
 
 class ApiError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, data=None):
         super().__init__(message)
         self.status = status
+        self.data = data
 
 
 class AuthError(ApiError):
@@ -56,14 +61,80 @@ def _ensure_ids(state):
     ids["match"] = max(int(ids.get("match", 1) or 1), max_id(state.get("matches", [])) + 1)
 
 
-def _dashboard(state, version):
+def _now_ts():
+    return int(time.time())
+
+
+def _clean_locks(state, now=None):
+    """Devuelve el mapa de bloqueos, descartando los que ya caducaron."""
+    now = _now_ts() if now is None else int(now)
+    locks = state.get("tournament_locks")
+    if not isinstance(locks, dict):
+        locks = {}
+        state["tournament_locks"] = locks
+    for key in list(locks):
+        try:
+            seen = int((locks.get(key) or {}).get("seen") or 0)
+        except (TypeError, ValueError):
+            seen = 0
+        if now - seen > LOCK_TTL:
+            locks.pop(key, None)
+    return locks
+
+
+def _lock_view(state, tournament_id, token=None, now=None):
+    """Datos del bloqueo aptos para el navegador (nunca incluye el token)."""
+    raw = _clean_locks(state, now).get(str(int(tournament_id))) or {}
+    if not raw:
+        return None
+    return {
+        "name": str(raw.get("name") or "Otra sesión"),
+        "mine": bool(token) and raw.get("token") == token,
+        "since": int(raw.get("since") or 0),
+        "seen": int(raw.get("seen") or 0),
+        "heartbeat": LOCK_HEARTBEAT,
+    }
+
+
+def _lock_owner_error(state, tournament_id, token):
+    """Lanza 409 si otro administrador tiene tomado ese torneo."""
+    raw = _clean_locks(state).get(str(int(tournament_id))) or {}
+    if raw and token and raw.get("token") != token:
+        nombre = str(raw.get("name") or "otra sesión")
+        raise ApiError(
+            f"Este torneo está en edición por {nombre}. "
+            "Espera a que termine o pídele que cierre el panel.",
+            409,
+            {"lock": _lock_view(state, tournament_id, token)},
+        )
+
+
+def _dashboard(state, version, current_id=None, token=None):
     # Categorías vigentes: se recalculan desde el año de nacimiento al cargar
     # el panel, sin depender de que se guarde el estado.
     tm.sync_categories(state)
     all_tournaments = state.get("tournaments", [])
     tournaments = [t for t in all_tournaments if not t.get("draft")]
     drafts = [t for t in all_tournaments if t.get("draft")]
-    current = max(tournaments, key=lambda t: int(t["id"])) if tournaments else None
+    # Torneos abiertos = reales y sin cerrar. La web y el panel abren por
+    # defecto el más reciente de ellos; si no hay ninguno, el último creado.
+    abiertos = sorted(
+        [t for t in tournaments if not t.get("finished")],
+        key=lambda t: int(t["id"]), reverse=True,
+    )
+    current = None
+    if current_id is not None:
+        try:
+            buscado = int(current_id)
+        except (TypeError, ValueError):
+            buscado = None
+        if buscado is not None:
+            current = next((t for t in tournaments if int(t["id"]) == buscado), None)
+    if current is None:
+        if abiertos:
+            current = abiertos[0]
+        elif tournaments:
+            current = max(tournaments, key=lambda t: int(t["id"]))
     players = {int(p["id"]): p for p in state.get("players", [])}
     matches = sorted(
         state.get("matches", []),
@@ -119,6 +190,20 @@ def _dashboard(state, version):
             for t in sorted(tournaments, key=lambda x: int(x["id"]), reverse=True)
         ],
         "current": tm.tournament_payload(state, current) if current else None,
+        "abiertos": [
+            {
+                "id": int(t["id"]),
+                "name": t.get("name", ""),
+                "type": int(t.get("type", 1)),
+                "rhythm": t.get("rhythm", ""),
+                "rounds_total": int(t.get("rounds_total") or 0),
+                "round_current": int(t.get("round_current") or 1),
+                "date_start": t.get("date_start"),
+                "players": len(t.get("participants", [])),
+                "lock": _lock_view(state, int(t["id"]), token),
+            }
+            for t in abiertos
+        ],
         "drafts": [
             {
                 "id": int(t["id"]),
@@ -290,13 +375,20 @@ class handler(BaseHTTPRequestHandler):
 
     # ── Acciones de administración ──────────────────────────────────
     def _dashboard_action(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
-        return self._json(200, _dashboard(state, version))
+        return self._json(200, _dashboard(
+            state, version,
+            current_id=body.get("tournament_id"),
+            token=token,
+        ))
 
     def _state_action(self, body):
         self._auth(body)
         state, _, version = self._load()
+        # Los bloqueos llevan el token de la sesión: fuera de la copia.
+        state = dict(state)
+        state.pop("tournament_locks", None)
         return self._json(200, {"version": version, "state": state})
 
     def _import_seed(self, body):
@@ -311,6 +403,7 @@ class handler(BaseHTTPRequestHandler):
             raise ApiError("Ya hay datos. Envía force=true para reemplazarlos", 409)
         new_state = dict(seed)
         new_state.pop("live", None)
+        new_state.pop("tournament_locks", None)
         new_state.setdefault("schema", 1)
         new_state.setdefault("players", [])
         new_state.setdefault("tournaments", [])
@@ -412,7 +505,7 @@ class handler(BaseHTTPRequestHandler):
         return self._json(200, {"deleted": True, "dashboard": _dashboard(state, version)})
 
     def _draft_activate(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         try:
             draft_id = int(body.get("draft_id"))
@@ -420,7 +513,10 @@ class handler(BaseHTTPRequestHandler):
             raise ApiError("Falta draft_id")
         tournament = tm.activate_draft(state, draft_id, body.get("rounds_total"))
         version, _ = self._commit(state, version)
-        return self._json(200, {"tournament": tournament, "dashboard": _dashboard(state, version)})
+        return self._json(200, {
+            "tournament": tournament,
+            "dashboard": _dashboard(state, version, current_id=tournament.get("id"), token=token),
+        })
 
     def _player_history(self, body):
         self._auth(body)
@@ -504,7 +600,7 @@ class handler(BaseHTTPRequestHandler):
         return self._json(200, {"player": player, "dashboard": _dashboard(state, version)})
 
     def _tournament_create(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         tournament = tm.create_tournament(
             state,
@@ -523,56 +619,66 @@ class handler(BaseHTTPRequestHandler):
                 "rhythm": tournament["rhythm"],
                 "rounds_total": int(tournament["rounds_total"]),
             },
-            "dashboard": _dashboard(state, version),
+            "dashboard": _dashboard(state, version, token=token),
         })
 
     def _round_pair(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         try:
             tournament_id = int(body.get("tournament_id"))
         except (TypeError, ValueError):
             raise ApiError("Falta tournament_id")
+        _lock_owner_error(state, tournament_id, token)
         pairing = tm.pair_next_round(state, tournament_id)
         version, _ = self._commit(state, version)
-        return self._json(200, {"pairing": pairing, "dashboard": _dashboard(state, version)})
+        return self._json(200, {
+            "pairing": pairing,
+            "dashboard": _dashboard(state, version, current_id=tournament_id, token=token),
+        })
 
     def _result_save(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         try:
             tournament_id = int(body.get("tournament_id"))
         except (TypeError, ValueError):
             raise ApiError("Falta tournament_id")
+        _lock_owner_error(state, tournament_id, token)
         tm.save_results(state, tournament_id, body.get("results") or [])
         version, _ = self._commit(state, version)
-        return self._json(200, {"dashboard": _dashboard(state, version)})
+        return self._json(200, {"dashboard": _dashboard(
+            state, version, current_id=tournament_id, token=token)})
 
     def _player_withdraw(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         try:
             tournament_id = int(body.get("tournament_id"))
             player_id = int(body.get("player_id"))
         except (TypeError, ValueError):
             raise ApiError("Faltan tournament_id o player_id")
+        _lock_owner_error(state, tournament_id, token)
         tm.withdraw_player(state, tournament_id, player_id)
         version, _ = self._commit(state, version)
-        return self._json(200, {"dashboard": _dashboard(state, version)})
+        return self._json(200, {"dashboard": _dashboard(
+            state, version, current_id=tournament_id, token=token)})
 
     def _tournament_close(self, body):
-        self._auth(body)
+        token = self._auth(body)
         state, _, version = self._load()
         try:
             tournament_id = int(body.get("tournament_id"))
         except (TypeError, ValueError):
             raise ApiError("Falta tournament_id")
+        _lock_owner_error(state, tournament_id, token)
         tm.close_tournament(state, tournament_id)
         version, _ = self._commit(state, version)
-        return self._json(200, {"dashboard": _dashboard(state, version)})
+        return self._json(200, {"dashboard": _dashboard(
+            state, version, current_id=tournament_id, token=token)})
 
     def _tournament_delete(self, body):
-        self._auth(body)
+        token = self._auth(body)
         if not body.get("confirm"):
             raise ApiError("Falta confirmación para eliminar", 400)
         state, _, version = self._load()
@@ -580,11 +686,12 @@ class handler(BaseHTTPRequestHandler):
             tournament_id = int(body.get("tournament_id"))
         except (TypeError, ValueError):
             raise ApiError("Falta tournament_id")
+        _lock_owner_error(state, tournament_id, token)
         tournament = tm.delete_tournament(state, tournament_id)
         version, _ = self._commit(state, version)
         return self._json(200, {
             "deleted": {"id": int(tournament["id"]), "name": tournament.get("name", "")},
-            "dashboard": _dashboard(state, version),
+            "dashboard": _dashboard(state, version, token=token),
         })
 
     def _match_create(self, body):
@@ -636,6 +743,89 @@ class handler(BaseHTTPRequestHandler):
         store.update_admin_pin(new_pin)
         return self._json(200, {"ok": True})
 
+    # ── Bloqueo por torneo ──────────────────────────────────────────
+    def _lock_acquire(self, body):
+        token = self._auth(body)
+        try:
+            tournament_id = int(body.get("tournament_id"))
+        except (TypeError, ValueError):
+            raise ApiError("Falta tournament_id")
+        state, _, version = self._load()
+        if not tm.tournament_by_id(state, tournament_id):
+            raise ApiError("Torneo no encontrado", 404)
+        now = _now_ts()
+        locks = _clean_locks(state, now)
+        raw = locks.get(str(tournament_id))
+        if raw and raw.get("token") != token:
+            nombre = str(raw.get("name") or "otra sesión")
+            raise ApiError(
+                f"Este torneo está en edición por {nombre}. "
+                "Espera a que termine o pídele que cierre el panel.",
+                409,
+                {"lock": _lock_view(state, tournament_id, token)},
+            )
+        label = str(body.get("label") or "Otra sesión").strip()[:40] or "Otra sesión"
+        if raw:
+            raw["seen"] = now
+            raw["name"] = label
+        else:
+            locks[str(tournament_id)] = {
+                "token": token, "name": label, "since": now, "seen": now,
+            }
+        version, _ = self._commit(state, version)
+        return self._json(200, {
+            "ok": True,
+            "lock": _lock_view(state, tournament_id, token, now),
+            "version": version,
+        })
+
+    def _lock_ping(self, body):
+        token = self._auth(body)
+        try:
+            tournament_id = int(body.get("tournament_id"))
+        except (TypeError, ValueError):
+            raise ApiError("Falta tournament_id")
+        state, _, version = self._load()
+        now = _now_ts()
+        locks = _clean_locks(state, now)
+        raw = locks.get(str(tournament_id))
+        if raw and raw.get("token") != token:
+            nombre = str(raw.get("name") or "otra sesión")
+            raise ApiError(
+                f"El torneo pasó a manos de {nombre}.",
+                409,
+                {"lock": _lock_view(state, tournament_id, token)},
+            )
+        if not raw:
+            # Perdido por caducidad: se recupera si nadie lo tomó.
+            locks[str(tournament_id)] = {
+                "token": token,
+                "name": str(body.get("label") or "Otra sesión").strip()[:40] or "Otra sesión",
+                "since": now, "seen": now,
+            }
+        else:
+            raw["seen"] = now
+        version, _ = self._commit(state, version)
+        return self._json(200, {
+            "ok": True,
+            "lock": _lock_view(state, tournament_id, token, now),
+            "version": version,
+        })
+
+    def _lock_release(self, body):
+        token = self._auth(body)
+        try:
+            tournament_id = int(body.get("tournament_id"))
+        except (TypeError, ValueError):
+            raise ApiError("Falta tournament_id")
+        state, _, version = self._load()
+        locks = _clean_locks(state)
+        raw = locks.get(str(tournament_id))
+        if raw and raw.get("token") == token:
+            locks.pop(str(tournament_id), None)
+            version, _ = self._commit(state, version)
+        return self._json(200, {"ok": True, "version": version})
+
     # ── Router ──────────────────────────────────────────────────────
     def _route_get(self, action):
         if action == "ping":
@@ -673,6 +863,12 @@ class handler(BaseHTTPRequestHandler):
             return self._dashboard_action(body)
         if action == "state":
             return self._state_action(body)
+        if action == "lock_acquire":
+            return self._lock_acquire(body)
+        if action == "lock_ping":
+            return self._lock_ping(body)
+        if action == "lock_release":
+            return self._lock_release(body)
         if action == "tournament_get":
             state, _, _ = self._load()
             try:
@@ -744,7 +940,10 @@ class handler(BaseHTTPRequestHandler):
         except AuthError as exc:
             return self._json(exc.status, {"error": str(exc)})
         except ApiError as exc:
-            return self._json(exc.status, {"error": str(exc)})
+            payload = {"error": str(exc)}
+            if getattr(exc, "data", None):
+                payload.update(exc.data)
+            return self._json(exc.status, payload)
         except Exception:
             traceback.print_exc()
             return self._json(500, {"error": "Error interno del servidor"})
@@ -759,7 +958,21 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         def run():
             body = self._body()
-            return self._route_post(body)
+            action = str(body.get("action") or "")
+            # Reintento ante choque de versión: dos administradores pueden
+            # guardar a la vez en torneos distintos. Solo se reintentan las
+            # acciones idempotentes (emparejar dos veces sí sería un error).
+            attempts = 3 if action in (
+                "result_save", "player_withdraw", "tournament_close",
+                "lock_acquire", "lock_ping", "lock_release",
+            ) else 1
+            for attempt in range(attempts):
+                try:
+                    return self._route_post(body)
+                except store.Conflict:
+                    if attempt + 1 >= attempts:
+                        raise
+                    time.sleep(0.08 * (attempt + 1))
         return self._handle(run)
 
     def do_HEAD(self):

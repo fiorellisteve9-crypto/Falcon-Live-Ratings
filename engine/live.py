@@ -129,6 +129,102 @@ def _match_side(players, match, side):
     return entry
 
 
+
+def _public_tournament(state, players, tournament):
+    """Vista pública de un torneo: clasificación ordenada por el motor.
+
+    Devuelve (payload, partidas_por_jugador). Se usa tanto para el torneo
+    que abre la web por defecto como para el resto de torneos abiertos.
+    """
+    tid = int(tournament["id"])
+    tipo_t = core.TipoTorneo.desde_valor(int(tournament.get("type", 1)))
+    criterios_t = core.etiquetas_criterios(tipo_t, tournament.get("rhythm", ""))
+    filas_t = engine_state.standings(state, tournament, rating_mode="tournament_end")
+    por_nombre = {f.nombre: f for f in filas_t}
+    # La clasificación se recorre en el ORDEN DEL MOTOR, que ya aplica los
+    # desempates del formato (BH1, BH, AROC1, DE...).
+    parts_by_player = {int(p["player_id"]): p for p in tournament.get("participants", [])}
+    parts = [parts_by_player[int(f.jugador_id)] for f in filas_t
+             if int(f.jugador_id) in parts_by_player]
+    en_filas = {int(f.jugador_id) for f in filas_t}
+    parts += [p for p in tournament.get("participants", [])
+              if int(p["player_id"]) not in en_filas]
+    payload = {
+        "id": tid,
+        "nombre": tournament.get("name", ""),
+        "ritmo": tournament.get("rhythm", ""),
+        "ronda": int(tournament.get("round_current") or 1),
+        "rondas_totales": int(tournament.get("rounds_total") or 0),
+        "finalizado": int(bool(tournament.get("finished"))),
+        "criterios": criterios_t,
+        "jugadores": [],
+    }
+    partidas = {}
+    for rank, part in enumerate(parts, 1):
+        pid = int(part["player_id"])
+        player = players.get(pid) or {"name": "?", "cat": "-", "mun": "-", "foto_url": None}
+        meta = _meta(player)
+        var = int(round(float(part.get("variation_total") or 0)))
+        rating_end = int(round(float(part.get("rating_start", 1500.0)) + float(part.get("variation_total") or 0)))
+        rj = sum(
+            1 for g in tournament.get("games", [])
+            if g.get("result") is not None
+            and (g.get("white_id") == pid or g.get("black_id") == pid)
+        )
+        entry = {
+            "r": rank,
+            "n": player.get("name", "?"),
+            "pts": float(part.get("points") or 0.0),
+            "rj": rj,
+            "e": rating_end,
+            "v": var,
+            "cat": meta["cat"],
+            "mun": meta["mun"],
+            "flag": FLAG,
+        }
+        if meta["foto"]:
+            entry["foto"] = meta["foto"]
+        fila = por_nombre.get(player.get("name", ""))
+        if fila is not None:
+            entry["desempates"] = {
+                c["key"]: float(getattr(fila, c["key"], 0) or 0)
+                for c in criterios_t if c["key"] != "puntos"
+            }
+        payload["jugadores"].append(entry)
+        partidas[player.get("name", "?")] = []
+
+    for game in sorted(tournament.get("games", []), key=lambda g: (int(g["round"]), int(g["id"]))):
+        if game.get("result") is None:
+            continue
+        white = players.get(int(game["white_id"])) if game.get("white_id") is not None else None
+        black = players.get(int(game["black_id"])) if game.get("black_id") is not None else None
+        wname = (white or {}).get("name")
+        bname = (black or {}).get("name")
+        if game.get("bye") or black is None:
+            if wname in partidas:
+                partidas[wname].append({
+                    "ronda": int(game["round"]), "c": "B", "res": "1-0",
+                    "opp": "BYE", "v": 0, "bye": True,
+                })
+            continue
+        if not wname or not bname:
+            continue
+        res = float(game["result"])
+        res_b = "1-0" if res == 1.0 else ("0-1" if res == 0.0 else "1/2")
+        res_n = "0-1" if res == 1.0 else ("1-0" if res == 0.0 else "1/2")
+        if wname in partidas:
+            partidas[wname].append({
+                "ronda": int(game["round"]), "c": "B", "res": res_b, "opp": bname,
+                "v": int(round(float(game.get("var_white") or 0))), "bye": False,
+            })
+        if bname in partidas:
+            partidas[bname].append({
+                "ronda": int(game["round"]), "c": "N", "res": res_n, "opp": wname,
+                "v": int(round(float(game.get("var_black") or 0))), "bye": False,
+            })
+    return payload, partidas
+
+
 def build_live(state, now=None):
     # Categoría siempre vigente: si cambió el año, se recalcula antes de
     # publicar el ranking (no hace falta editar a los jugadores).
@@ -140,6 +236,7 @@ def build_live(state, now=None):
         "ranking": {r: [] for r in RHYTHMS},
         "torneo": None,
         "torneo_partidas": {},
+        "torneos_activos": [],
         "matches": [],
         "historial": {},
     }
@@ -180,99 +277,23 @@ def build_live(state, now=None):
                 entry["foto"] = meta["foto"]
             payload["ranking"][rhythm].append(entry)
 
-    # ── Torneo actual (el último creado; los pre-registros no cuentan) ──
+    # ── Torneos abiertos (hasta 4) ─────────────────────────────────
     tournaments = [t for t in state.get("tournaments", []) if not t.get("draft")]
-    current = max(tournaments, key=lambda t: int(t["id"])) if tournaments else None
+    abiertos = [t for t in tournaments if not t.get("finished")]
+    abiertos.sort(key=lambda t: int(t["id"]), reverse=True)
+    # La web abre por defecto el torneo abierto más reciente; si no hay
+    # ninguno, el último torneo creado (aunque esté finalizado).
+    if abiertos:
+        current = abiertos[0]
+    else:
+        current = max(tournaments, key=lambda t: int(t["id"])) if tournaments else None
     if current:
-        tid = int(current["id"])
-        tipo_t = core.TipoTorneo.desde_valor(int(current.get("type", 1)))
-        criterios_t = core.etiquetas_criterios(tipo_t, current.get("rhythm", ""))
-        # Desempates de cada jugador (solo los que aplican a este torneo).
-        filas_t = engine_state.standings(state, current, rating_mode="tournament_end")
-        por_nombre = {f.nombre: f for f in filas_t}
-        # La clasificación se recorre en el ORDEN DEL MOTOR, que ya aplica los
-        # desempates del formato (BH1, BH, AROC1, DE...). Ordenar aquí por
-        # puntos y luego por id dejaba a los empatados en el puesto equivocado.
-        parts_by_player = {int(p["player_id"]): p for p in current.get("participants", [])}
-        parts = [parts_by_player[int(f.jugador_id)] for f in filas_t
-                 if int(f.jugador_id) in parts_by_player]
-        # Por seguridad: si algún participante no apareciera en las filas del
-        # motor, se añade al final en vez de desaparecer de la tabla.
-        en_filas = {int(f.jugador_id) for f in filas_t}
-        parts += [p for p in current.get("participants", [])
-                  if int(p["player_id"]) not in en_filas]
-        payload["torneo"] = {
-            "id": tid,
-            "nombre": current.get("name", ""),
-            "ritmo": current.get("rhythm", ""),
-            "ronda": int(current.get("round_current") or 1),
-            "rondas_totales": int(current.get("rounds_total") or 0),
-            "finalizado": int(bool(current.get("finished"))),
-            "criterios": criterios_t,
-            "jugadores": [],
-        }
-        for rank, part in enumerate(parts, 1):
-            pid = int(part["player_id"])
-            player = players.get(pid) or {"name": "?", "cat": "-", "mun": "-", "foto_url": None}
-            meta = _meta(player)
-            var = int(round(float(part.get("variation_total") or 0)))
-            rating_end = int(round(float(part.get("rating_start", 1500.0)) + float(part.get("variation_total") or 0)))
-            rj = sum(
-                1 for g in current.get("games", [])
-                if g.get("result") is not None
-                and (g.get("white_id") == pid or g.get("black_id") == pid)
-            )
-            entry = {
-                "r": rank,
-                "n": player.get("name", "?"),
-                "pts": float(part.get("points") or 0.0),
-                "rj": rj,
-                "e": rating_end,
-                "v": var,
-                "cat": meta["cat"],
-                "mun": meta["mun"],
-                "flag": FLAG,
-            }
-            if meta["foto"]:
-                entry["foto"] = meta["foto"]
-            fila = por_nombre.get(player.get("name", ""))
-            if fila is not None:
-                entry["desempates"] = {
-                    c["key"]: float(getattr(fila, c["key"], 0) or 0)
-                    for c in criterios_t if c["key"] != "puntos"
-                }
-            payload["torneo"]["jugadores"].append(entry)
-            payload["torneo_partidas"][player.get("name", "?")] = []
-
-        for game in sorted(current.get("games", []), key=lambda g: (int(g["round"]), int(g["id"]))):
-            if game.get("result") is None:
-                continue
-            white = players.get(int(game["white_id"])) if game.get("white_id") is not None else None
-            black = players.get(int(game["black_id"])) if game.get("black_id") is not None else None
-            wname = (white or {}).get("name")
-            bname = (black or {}).get("name")
-            if game.get("bye") or black is None:
-                if wname in payload["torneo_partidas"]:
-                    payload["torneo_partidas"][wname].append({
-                        "ronda": int(game["round"]), "c": "B", "res": "1-0",
-                        "opp": "BYE", "v": 0, "bye": True,
-                    })
-                continue
-            if not wname or not bname:
-                continue
-            res = float(game["result"])
-            res_b = "1-0" if res == 1.0 else ("0-1" if res == 0.0 else "1/2")
-            res_n = "0-1" if res == 1.0 else ("1-0" if res == 0.0 else "1/2")
-            if wname in payload["torneo_partidas"]:
-                payload["torneo_partidas"][wname].append({
-                    "ronda": int(game["round"]), "c": "B", "res": res_b, "opp": bname,
-                    "v": int(round(float(game.get("var_white") or 0))), "bye": False,
-                })
-            if bname in payload["torneo_partidas"]:
-                payload["torneo_partidas"][bname].append({
-                    "ronda": int(game["round"]), "c": "N", "res": res_n, "opp": wname,
-                    "v": int(round(float(game.get("var_black") or 0))), "bye": False,
-                })
+        payload["torneo"], payload["torneo_partidas"] = _public_tournament(state, players, current)
+    # Vista completa de cada torneo abierto para el selector de la web.
+    payload["torneos_activos"] = []
+    for t in abiertos[:4]:
+        item, _ = _public_tournament(state, players, t)
+        payload["torneos_activos"].append(item)
 
     # ── Matches 1v1 ────────────────────────────────────────────────
     matches = sorted(

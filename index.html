@@ -107,6 +107,20 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
   letter-spacing:.5px;min-width:60px;text-align:center}
 .t-ritmo-row .t-nav-arrow{width:28px;height:28px}
 .t-ritmo-row .t-nav-arrow svg{width:16px;height:16px}
+/* Varios torneos abiertos: distintivo y atajos en vivo */
+.t-live-row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center}
+.t-live-badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:800;
+  letter-spacing:.6px;color:#0b0b0b;background:var(--green);border-radius:99px;padding:3px 8px;
+  white-space:nowrap;text-transform:uppercase}
+.t-live-badge i{width:5px;height:5px;border-radius:50%;background:#0b0b0b;animation:recentPulse 2s ease-in-out infinite}
+.t-live-chips{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:2px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.t-live-chips::-webkit-scrollbar{display:none}
+.t-live-chip{flex:0 0 auto;font-family:inherit;font-size:10.5px;font-weight:600;color:var(--text2);
+  background:var(--bg2);border:1px solid var(--border);border-radius:99px;padding:4px 9px;
+  cursor:pointer;white-space:nowrap;transition:all .15s ease}
+.t-live-chip:hover{border-color:#555;color:var(--text)}
+.t-live-chip.on{background:rgba(139,195,74,.14);border-color:rgba(139,195,74,.55);color:var(--text)}
 
 /* ─── TABLE ─── */
 .table-wrap{max-width:720px;margin:0 auto;padding:2px 0 60px}
@@ -2175,10 +2189,12 @@ function buildTorneosNav(){
       }
     }
   }
-  // 2) Torneo actual (en vivo o más reciente).
-  if(data?.torneo&&data.torneo.nombre){
-    const t=data.torneo;
-    // Buscamos la fecha del torneo actual en el histórico (para reutilizarla).
+  // 2) Torneos en vivo (hasta 4) + el que abre la web por defecto.
+  // `torneos_activos` trae la clasificación completa, así que no hace falta
+  // reconstruirla desde el historial cuando el torneo aún no tiene partidas.
+  const addLive=(t)=>{
+    if(!t||!t.nombre)return;
+    // Buscamos la fecha del torneo en el histórico (para reutilizarla).
     let fecha=null;
     if(data.historial){
       for(const hist of Object.values(data.historial)){
@@ -2187,16 +2203,12 @@ function buildTorneosNav(){
       }
     }
     if(!fecha){
-      // Bug 7b fix: generar la fecha fallback en hora de Caracas (America/Caracas, UTC-4),
-      // no en la zona horaria del navegador. Antes, un usuario fuera de VE veia la fecha
-      // de creacion del torneo desplazada un dia. Usamos Intl.DateTimeFormat con timeZone
-      // para obtener YYYY-MM-DD en Caracas de forma estable, y formateamos a DD/MM/YYYY.
+      // Fecha fallback en hora de Caracas (America/Caracas, UTC-4).
       try{
         const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Caracas',year:'numeric',month:'2-digit',day:'2-digit'});
         const [yyyy,mm,dd]=fmt.format(new Date()).split('-');
         fecha=dd+'/'+mm+'/'+yyyy;
       }catch(e){
-        // Fallback: si Intl no soporta timeZone (navegadores muy viejos), usar UTC.
         const now=new Date();
         const dd=String(now.getUTCDate()).padStart(2,'0');
         const mm=String(now.getUTCMonth()+1).padStart(2,'0');
@@ -2211,8 +2223,18 @@ function buildTorneosNav(){
       finalizado:t.finalizado?1:0,
       ronda:t.ronda||null,
       rondas_totales:t.rondas_totales||null,
-      isCurrent:true
+      activo:!t.finalizado,
+      payload:t,
+      isCurrent:!!(data&&data.torneo&&data.torneo.nombre===t.nombre)
     });
+  };
+  const activos=Array.isArray(data?.torneos_activos)?data.torneos_activos:[];
+  for(const t of activos)addLive(t);
+  if(data?.torneo&&data.torneo.nombre&&!map.has(data.torneo.nombre))addLive(data.torneo);
+  else if(data?.torneo&&data.torneo.nombre){
+    // Aunque ya esté en el mapa, refrescamos su payload (puede ser el actual).
+    const prev=map.get(data.torneo.nombre);
+    if(prev){prev.payload=data.torneo;prev.activo=!data.torneo.finalizado;prev.isCurrent=true}
   }
   // Convertir a array y ordenar por fecha ascendente (más antiguo primero).
   const arr=Array.from(map.values());
@@ -2260,6 +2282,10 @@ function cmpFecha(a,b){
 // CLAVE: filtra partidas por p.torneo === navEntry.nombre (no por fecha) para no mezclar
 // torneos del mismo día.
 function buildTorneoData(navEntry){
+  // Los torneos en vivo traen su clasificación ya ordenada por el motor.
+  if(navEntry.payload){
+    return navEntry.payload;
+  }
   if(navEntry.isCurrent&&data?.torneo){
     return data.torneo;
   }
@@ -2393,11 +2419,13 @@ function syncTorneosNav(){
     torneoNavIdx=0;
     return;
   }
-  // Mantener el índice si es válido; si no, ir al más reciente.
+  // Mantener el índice si es válido; si no, abrir el torneo por defecto
+  // (el activo más reciente que manda la API) o el último de la lista.
   if(torneoNavIdx>=0&&torneoNavIdx<TORNEOS_NAV.length){
     torneoNavIdx=torneoNavIdx;
   }else{
-    torneoNavIdx=TORNEOS_NAV.length-1; // más reciente por defecto
+    const idxCurrent=TORNEOS_NAV.findIndex(t=>t.isCurrent);
+    torneoNavIdx=idxCurrent>=0?idxCurrent:TORNEOS_NAV.length-1;
   }
 }
 
@@ -2453,9 +2481,21 @@ function renderTorneo(el){
       '<span class="t-ritmo-label">'+esc(torneoRitmoFiltro||'—')+'</span>'+
       ritmoNextBtn+'</div>';
   }
+  // Distintivo de torneos activos + atajos cuando hay más de uno.
+  const liveList=Array.isArray(data?.torneos_activos)
+    ?data.torneos_activos.filter(x=>x&&x.nombre&&!x.finalizado)
+    :[];
+  const liveCount=liveList.length;
+  const liveRow=liveCount?`<div class="t-live-row">
+    <span class="t-live-badge"><i aria-hidden="true"></i>${liveCount} EN VIVO</span>
+    ${liveCount>1?'<div class="t-live-chips">'+liveList.map(x=>
+      `<button class="t-live-chip ${x.nombre===t.nombre?'on':''}" type="button" data-t="${esc(x.nombre)}" aria-pressed="${x.nombre===t.nombre?'true':'false'}">${esc(cleanTorneoName(x.nombre))}</button>`
+    ).join('')+'</div>':''}
+  </div>`:'';
   $('#tHeader').innerHTML=`<div class="t-header">
     ${ritmoRowHtml}
     <div class="t-nav-row">${leftArrow}<h2><button class="t-pick-btn" id="tPickBtn" type="button" title="Elegir torneo (${TORNEOS_NAV.length} disponibles)" aria-haspopup="dialog">${ritmoSvg(t.ritmo)}<span class="tp-name">${esc(cleanTorneoName(t.nombre))}</span><svg class="tp-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button></h2>${rightArrow}</div>
+    ${liveRow}
     <div class="meta">${status}</div>
   </div>`;
   // Mejora 9: Resumen rápido del torneo (con etiqueta condicional Líder/Ganador)
@@ -2531,6 +2571,10 @@ function renderTorneo(el){
 
 // ─── HANDLERS DE NAVEGACIÓN DE TORNEOS ───
 function bindTorneoNav(){
+  // Atajos de los torneos en vivo (el script es un módulo: sin onclick inline).
+  document.querySelectorAll('.t-live-chip[data-t]').forEach(b=>{
+    b.addEventListener('click',()=>jumpToTorneo(b.dataset.t));
+  });
   const prev=document.getElementById('tNavPrev');
   const next=document.getElementById('tNavNext');
   if(prev){
@@ -3005,6 +3049,22 @@ function releaseFocus(overlay){
 // ── V3 · Selector rápido de torneos (bottom-sheet) ──
 // Antes: navegar entre 15+ torneos uno a uno con ‹ ›. Ahora: tap en el
 // título → lista completa (más reciente primero) con estado y ritmo.
+function jumpToTorneo(nombre){
+  if(!nombre)return;
+  let idx=TORNEOS_NAV.findIndex(t=>t.nombre===nombre);
+  if(idx<0){
+    // Puede estar oculto por el filtro de ritmo: se cambia y se busca.
+    const entry=buildTorneosNav().find(t=>t.nombre===nombre);
+    if(!entry)return;
+    torneoRitmoFiltro=entry.ritmo||torneoRitmoFiltro;
+    syncTorneosNav();
+    idx=TORNEOS_NAV.findIndex(t=>t.nombre===nombre);
+  }
+  if(idx<0||idx===torneoNavIdx)return;
+  torneoNavIdx=idx;
+  withVT(()=>render());
+}
+
 function openTorneoPicker(){
   if(!TORNEOS_NAV.length)return;
   const overlay=document.getElementById('torneoPicker');
