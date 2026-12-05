@@ -16,7 +16,8 @@ RHYTHMS = ("Rapid", "Blitz", "Bullet")
 # Versión del formato del JSON público. Si el snapshot guardado en Supabase
 # tiene una versión menor, la API lo regenera una sola vez (al vuelo).
 # v3: la clasificación del torneo respeta los desempates (antes iba por id).
-LIVE_SCHEMA = 3
+# v4: varios torneos abiertos (`torneos_activos`) y torneo por defecto.
+LIVE_SCHEMA = 4
 FLAG = "🇻🇪"
 
 
