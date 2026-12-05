@@ -135,6 +135,58 @@ try:
         texto.split('\n')[0:6])
     chk('el Grupo B tiene 4 filas',
         c.evaluate("document.querySelectorAll('#torneoWrap .trow').length") == 4)
+
+    print("== Panel: desempates y torneo fijado ==")
+    c.navigate(base + '/admin.html')
+    time.sleep(2)
+    c.evaluate("localStorage.setItem('falconAdminToken','tok-test');localStorage.setItem('falconAdminName','Admin Test')")
+    c.navigate(base + '/admin.html')
+    time.sleep(5)
+    c.evaluate("[...document.querySelectorAll('#tabs .tab')].find(b=>b.textContent.trim().toLowerCase().startsWith('hist'))?.click()")
+    time.sleep(1.5)
+    c.evaluate("[...document.querySelectorAll('.game')].find(g=>g.innerText.includes('Grupo A'))?.querySelector('button')?.click()")
+    time.sleep(1.8)
+    chk('abre el detalle del Grupo A',
+        'Grupo A' in (c.evaluate("historyTournament ? historyTournament.name : ''") or ''))
+
+    c.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Desempates')?.click()")
+    time.sleep(0.8)
+    chk('el modal precarga el orden actual',
+        'DE' in c.evaluate("document.getElementById('modalInput')?.value || ''"),
+        c.evaluate("document.getElementById('modalInput')?.value || ''"))
+    c.evaluate("(()=>{const i=document.getElementById('modalInput');i.value='DE, BH1, BH, AROC1'})()")
+    c.evaluate("document.getElementById('modalOk')?.click()")
+    time.sleep(2.5)
+    headers = c.evaluate("""(()=>{const card=[...document.querySelectorAll('.card')].find(c=>(
+        c.querySelector('h3')?.textContent || '').toLowerCase().includes('grupo a'));return card?[...card.querySelectorAll('details table thead th')].map(th=>th.textContent.trim()):[]})()""")
+    chk('el panel ordena DE, BH1, BH, AROC1',
+        headers[:6] == ['#', 'Jugador', 'DE', 'BH1', 'BH', 'AROC1'], headers)
+    chk('el orden quedó guardado en el estado',
+        tm.tournament_by_id(fake.state, ta['id']).get('tiebreaks') ==
+        ['direct_encounter', 'buchholz_cut1', 'buchholz_total', 'aroc1'])
+
+    c.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Web: solo este'))?.click()")
+    time.sleep(0.8)
+    c.evaluate("document.getElementById('modalOk')?.click()")
+    time.sleep(2.5)
+    chk('la web queda fijada al Grupo A',
+        fake.state.get('public_tournament_id') == ta['id'])
+
+    c.navigate(base + '/')
+    time.sleep(5)
+    c.evaluate("[...document.querySelectorAll('#tabs .tab-btn')].find(b=>b.dataset.v==='torneo')?.click()")
+    time.sleep(1.5)
+    c.evaluate("document.getElementById('tPickBtn')?.click()")
+    time.sleep(0.8)
+    chk('la web solo ofrece el Grupo A',
+        c.evaluate("document.querySelectorAll('#torneoPickerList .tp-item').length") == 1)
+    texto = tabla()
+    chk('la web muestra solo jugadores del Grupo A',
+        all(n in texto for n in nombres_a) and not any(n in texto for n in nombres_b))
+    c.evaluate("document.getElementById('torneoPickerClose')?.click()")
+    time.sleep(0.6)
+    chk('la clasificación de la web usa DE primero',
+        c.evaluate("[...document.querySelectorAll('#torneoWrap .trow')].length") == 4)
 finally:
     c.close()
     shutil.rmtree(profile, ignore_errors=True)

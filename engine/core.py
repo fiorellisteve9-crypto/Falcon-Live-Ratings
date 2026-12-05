@@ -760,22 +760,41 @@ def _tipo_criterios(tipo_torneo, ritmo):
     return "default"
 
 
-def criterios_desempate(tipo_torneo, ritmo):
+def _criterios_personalizados(personalizados):
+    """Orden de desempate elegido a mano para un torneo concreto.
+
+    `puntos` siempre va primero. Se descartan claves desconocidas y repetidas.
+    """
+    if not isinstance(personalizados, (list, tuple)):
+        return []
+    vistos = []
+    for key in personalizados:
+        key = str(key or "")
+        if key in ("", "puntos") or key not in CRITERIO_LABELS or key in vistos:
+            continue
+        vistos.append(key)
+    return vistos
+
+
+def criterios_desempate(tipo_torneo, ritmo, personalizados=None):
     """Criterios que aplican a ese torneo, en orden."""
+    propios = _criterios_personalizados(personalizados)
+    if propios:
+        return ["puntos"] + propios
     return list(CRITERIOS[_tipo_criterios(tipo_torneo, ritmo)])
 
 
-def etiquetas_criterios(tipo_torneo, ritmo):
+def etiquetas_criterios(tipo_torneo, ritmo, personalizados=None):
     """Criterios aplicables con su etiqueta, para el panel y la impresión."""
     return [
         {"key": key, "label": CRITERIO_LABELS.get(key, key)}
-        for key in criterios_desempate(tipo_torneo, ritmo)
+        for key in criterios_desempate(tipo_torneo, ritmo, personalizados)
     ]
 
 
-def ordenar_tabla_posiciones(filas, tipo_torneo, ritmo):
+def ordenar_tabla_posiciones(filas, tipo_torneo, ritmo, personalizados=None):
     """Ordena la clasificación aplicando los desempates según modalidad y ritmo."""
-    criterios = criterios_desempate(tipo_torneo, ritmo)
+    criterios = criterios_desempate(tipo_torneo, ritmo, personalizados)
     return sorted(filas, key=lambda f: tuple(float(getattr(f, k, 0) or 0) for k in criterios), reverse=True)
 
 

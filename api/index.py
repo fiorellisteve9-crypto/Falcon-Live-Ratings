@@ -21,6 +21,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from engine import live as live_engine  # noqa: E402
+from engine import core
 from engine import state as st  # noqa: E402
 from engine import tournaments as tm  # noqa: E402
 from server import store  # noqa: E402
@@ -190,6 +191,7 @@ def _dashboard(state, version, current_id=None, token=None):
             for t in sorted(tournaments, key=lambda x: int(x["id"]), reverse=True)
         ],
         "current": tm.tournament_payload(state, current) if current else None,
+        "public_tournament_id": int(state.get("public_tournament_id") or 0) or None,
         "abiertos": [
             {
                 "id": int(t["id"]),
@@ -826,6 +828,70 @@ class handler(BaseHTTPRequestHandler):
             version, _ = self._commit(state, version)
         return self._json(200, {"ok": True, "version": version})
 
+    # ── Ajustes por torneo ───────────────────────────────────────────
+    def _tournament_tiebreaks(self, body):
+        token = self._auth(body)
+        state, _, version = self._load()
+        try:
+            tournament_id = int(body.get("tournament_id"))
+        except (TypeError, ValueError):
+            raise ApiError("Falta tournament_id")
+        _lock_owner_error(state, tournament_id, token)
+        tournament = tm.tournament_by_id(state, tournament_id)
+        if not tournament:
+            raise ApiError("Torneo no encontrado", 404)
+        pedido = body.get("tiebreaks")
+        if pedido is None:
+            pedido = []
+        if not isinstance(pedido, list):
+            raise ApiError("tiebreaks debe ser una lista")
+        validos = []
+        for key in pedido:
+            key = str(key or "")
+            if key in ("", "puntos"):
+                continue
+            if key not in core.CRITERIO_LABELS:
+                raise ApiError(f"Desempate desconocido: {key}")
+            if key not in validos:
+                validos.append(key)
+        # Sin orden propio se vuelve al del formato del torneo.
+        if validos:
+            tournament["tiebreaks"] = validos
+        else:
+            tournament.pop("tiebreaks", None)
+        version, _ = self._commit(state, version)
+        return self._json(200, {
+            "tournament": tm.tournament_payload(state, tournament),
+            "dashboard": _dashboard(
+                state, version, current_id=tournament_id, token=token
+            ),
+        })
+
+    def _public_pin(self, body):
+        self._auth(body)
+        state, _, version = self._load()
+        raw = body.get("tournament_id")
+        if raw in (None, "", 0, "0"):
+            state.pop("public_tournament_id", None)
+            pinned = None
+        else:
+            try:
+                tournament_id = int(raw)
+            except (TypeError, ValueError):
+                raise ApiError("tournament_id no válido")
+            tournament = tm.tournament_by_id(state, tournament_id)
+            if not tournament:
+                raise ApiError("Torneo no encontrado", 404)
+            if tournament.get("draft"):
+                raise ApiError("Un borrador no se puede publicar")
+            state["public_tournament_id"] = tournament_id
+            pinned = tournament_id
+        version, _ = self._commit(state, version)
+        return self._json(200, {
+            "public_tournament_id": pinned,
+            "dashboard": _dashboard(state, version),
+        })
+
     # ── Router ──────────────────────────────────────────────────────
     def _route_get(self, action):
         if action == "ping":
@@ -863,6 +929,10 @@ class handler(BaseHTTPRequestHandler):
             return self._dashboard_action(body)
         if action == "state":
             return self._state_action(body)
+        if action == "tournament_tiebreaks":
+            return self._tournament_tiebreaks(body)
+        if action == "public_pin":
+            return self._public_pin(body)
         if action == "lock_acquire":
             return self._lock_acquire(body)
         if action == "lock_ping":
@@ -965,6 +1035,7 @@ class handler(BaseHTTPRequestHandler):
             attempts = 3 if action in (
                 "result_save", "player_withdraw", "tournament_close",
                 "lock_acquire", "lock_ping", "lock_release",
+                "tournament_tiebreaks", "public_pin",
             ) else 1
             for attempt in range(attempts):
                 try:

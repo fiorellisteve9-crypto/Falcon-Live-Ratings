@@ -40,6 +40,7 @@ GRUPOS = {
         ('api · ocultar un jugador del ranking', 'api/test_hidden_player.py'),
         ('api · categoría por año de nacimiento', 'api/test_categoria_nacimiento.py'),
         ('api · varios torneos abiertos y bloqueo', 'api/test_multitorneo.py'),
+        ('api · desempates por torneo y web fijada', 'api/test_desempates_pin.py'),
     ],
     'ui': [
         ('ui · auditoría visual del panel', 'ui/audit_visual_admin.py'),

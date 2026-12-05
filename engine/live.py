@@ -17,7 +17,8 @@ RHYTHMS = ("Rapid", "Blitz", "Bullet")
 # tiene una versión menor, la API lo regenera una sola vez (al vuelo).
 # v3: la clasificación del torneo respeta los desempates (antes iba por id).
 # v4: varios torneos abiertos (`torneos_activos`) y torneo por defecto.
-LIVE_SCHEMA = 4
+# v5: torneo fijado en la web (`solo_torneo`) y desempates por torneo.
+LIVE_SCHEMA = 5
 FLAG = "🇻🇪"
 
 
@@ -139,7 +140,9 @@ def _public_tournament(state, players, tournament):
     """
     tid = int(tournament["id"])
     tipo_t = core.TipoTorneo.desde_valor(int(tournament.get("type", 1)))
-    criterios_t = core.etiquetas_criterios(tipo_t, tournament.get("rhythm", ""))
+    criterios_t = core.etiquetas_criterios(
+        tipo_t, tournament.get("rhythm", ""), tournament.get("tiebreaks")
+    )
     filas_t = engine_state.standings(state, tournament, rating_mode="tournament_end")
     por_nombre = {f.nombre: f for f in filas_t}
     # La clasificación se recorre en el ORDEN DEL MOTOR, que ya aplica los
@@ -319,7 +322,9 @@ def build_live(state, now=None):
         if not nombre_t or nombre_t in criterios_torneos:
             continue
         tipo_t = core.TipoTorneo.desde_valor(int(t.get("type", 1)))
-        crit_t = core.etiquetas_criterios(tipo_t, t.get("rhythm", ""))
+        crit_t = core.etiquetas_criterios(
+            tipo_t, t.get("rhythm", ""), t.get("tiebreaks")
+        )
         criterios_torneos[nombre_t] = crit_t
         try:
             filas_t = engine_state.standings(state, t, rating_mode="tournament_end")
@@ -331,6 +336,28 @@ def build_live(state, now=None):
             for f in filas_t
         }
     payload["criterios_torneos"] = criterios_torneos
+    # Torneo fijado en la web pública (temporal, p. ej. durante una premiación):
+    # solo ese torneo aparece en la navegación de la pestaña Torneo.
+    payload["solo_torneo"] = None
+    pin_id = state.get("public_tournament_id")
+    if pin_id:
+        try:
+            pin_id = int(pin_id)
+        except (TypeError, ValueError):
+            pin_id = None
+    if pin_id:
+        pin_t = next((t for t in tournaments if int(t["id"]) == pin_id), None)
+        if pin_t:
+            nombre_pin = pin_t.get("name", "")
+            payload["solo_torneo"] = nombre_pin
+            payload["torneo"], payload["torneo_partidas"] = _public_tournament(
+                state, players, pin_t
+            )
+            if not pin_t.get("finished"):
+                item, _ = _public_tournament(state, players, pin_t)
+                payload["torneos_activos"] = [item]
+            else:
+                payload["torneos_activos"] = []
 
     # ── Historial por jugador ──────────────────────────────────────
     for player in state.get("players", []):

@@ -278,7 +278,9 @@ def standings(state, tournament, round_until=None, rating_mode="current"):
         for name, data in jugadores.items()
     ]
     tipo = core.TipoTorneo.desde_valor(int(tournament.get("type", 1)))
-    return core.ordenar_tabla_posiciones(filas, tipo, tournament.get("rhythm", ""))
+    return core.ordenar_tabla_posiciones(
+        filas, tipo, tournament.get("rhythm", ""), tournament.get("tiebreaks")
+    )
 
 
 def current_tournament(state):

@@ -744,7 +744,7 @@ function uiModal(opts) {
         <div class="modal ${o.danger ? "danger" : ""}" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <h3 id="modalTitle">${esc(o.title)}</h3>
           ${o.body ? `<div class="modal-body">${o.body}</div>` : ""}
-          ${o.input ? `<input class="input" id="modalInput" placeholder="${esc(o.input.placeholder || "")}" autocomplete="off">` : ""}
+          ${o.input ? `<input class="input" id="modalInput" placeholder="${esc(o.input.placeholder || "")}" value="${esc(o.input.value || "")}" autocomplete="off">` : ""}
           <div class="modal-actions">
             <button class="btn btn-ghost" id="modalCancel">${esc(o.cancelText)}</button>
             <button class="btn ${o.okClass}" id="modalOk">${esc(o.okText)}</button>
@@ -888,6 +888,88 @@ const CARD_CRITERIOS_FALLBACK = [
 function criteriosDe(t){
   const c = (t && t.criterios) || [];
   return c.length ? c : CARD_CRITERIOS_FALLBACK;
+}
+// Etiquetas y claves de todos los desempates conocidos (para editarlos).
+const TIEBREAK_LABELS = {
+  direct_encounter: "DE", buchholz_cut1: "BH1", buchholz_total: "BH",
+  sonneborn_berger: "SB", victorias: "W", koya: "Koya", aroc1: "AROC1"
+};
+const TIEBREAK_KEYS = {};
+Object.keys(TIEBREAK_LABELS).forEach(k => {
+  TIEBREAK_KEYS[k] = k;
+  TIEBREAK_KEYS[TIEBREAK_LABELS[k].toLowerCase()] = k;
+});
+
+function tournamentById(id) {
+  if (historyTournament && Number(historyTournament.id) === Number(id)) return historyTournament;
+  if (dashboard && dashboard.current && Number(dashboard.current.id) === Number(id)) return dashboard.current;
+  return ((dashboard && dashboard.tournaments) || []).find(t => Number(t.id) === Number(id)) || null;
+}
+
+function tiebreaksActuales(t) {
+  const propios = (t && t.tiebreaks) || [];
+  if (propios.length) return propios;
+  return criteriosDe(t).filter(c => c.key !== "puntos").map(c => c.key);
+}
+
+async function editTiebreaks(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  if (!ensureEditable(t)) return;
+  const actual = tiebreaksActuales(t);
+  const texto = actual.map(k => TIEBREAK_LABELS[k] || k).join(", ");
+  const disponibles = Object.values(TIEBREAK_LABELS).join(", ");
+  const ok = await uiModal({
+    title: "Orden de desempate",
+    body: `<div class="small muted" style="margin-bottom:8px">
+        Siglas separadas por comas, en el orden que quieras. <b>Puntos</b> siempre va primero.
+        Disponibles: ${esc(disponibles)}.
+      </div>`,
+    input: {placeholder: "DE, BH1, BH, AROC1", value: texto},
+    okText: "Guardar"
+  });
+  if (!ok) return;
+  const tokens = String(ok.value || "").split(/[,;\s]+/).filter(Boolean);
+  const order = [];
+  for (const tok of tokens) {
+    const key = TIEBREAK_KEYS[tok.toLowerCase()];
+    if (!key) { toast(`Desempate desconocido: ${tok}`, "bad"); return; }
+    if (!order.includes(key)) order.push(key);
+  }
+  try {
+    const r = await api("tournament_tiebreaks", {tournament_id: Number(id), tiebreaks: order});
+    dashboard = r.dashboard;
+    if (historyTournament && Number(historyTournament.id) === Number(id)) {
+      historyTournament = r.tournament;
+    }
+    if (dashboard.current && Number(dashboard.current.id) === Number(id)) {
+      dashboard.current = r.tournament;
+    }
+    render();
+    toast(order.length ? "Desempates actualizados" : "Desempates del formato restaurados", "good");
+  } catch (e) {
+    if (!(await handleLockError(e))) toast(cleanMessage(e), "bad");
+  }
+}
+
+async function togglePublicPin(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  const activo = Number(dashboard && dashboard.public_tournament_id) === Number(id);
+  const ok = await uiModal({
+    title: activo ? "Mostrar todos los torneos" : "Mostrar solo este torneo",
+    body: activo
+      ? "La web pública volverá a mostrar todos los torneos."
+      : `La web pública mostrará <b>solo «${esc(t.name)}»</b> en la pestaña Torneo.`,
+    okText: activo ? "Mostrar todos" : "Mostrar solo este"
+  });
+  if (!ok) return;
+  try {
+    const r = await api("public_pin", {tournament_id: activo ? null : Number(id)});
+    dashboard = r.dashboard;
+    render();
+    toast(activo ? "La web vuelve a mostrar todos los torneos" : "La web muestra solo este torneo", "good");
+  } catch (e) { toast(cleanMessage(e), "bad"); }
 }
 function valorCriterio(s,key){
   switch(key){
@@ -3057,6 +3139,8 @@ function renderHistorial() {
     ? `<div class="card"><div class="row between">
         <h3>${esc(historyTournament.name)}</h3>
         <div class="row">
+          <button class="btn btn-ghost btn-sm" onclick="editTiebreaks(${historyTournament.id})">${ic("pencil")}Desempates</button>
+          <button class="btn btn-ghost btn-sm" onclick="togglePublicPin(${historyTournament.id})">${ic(dashboard.public_tournament_id === historyTournament.id ? "eyeOff" : "eye")}${dashboard.public_tournament_id === historyTournament.id ? "Web: todos" : "Web: solo este"}</button>
           <button class="btn btn-ghost btn-sm" onclick="printTournamentById(${historyTournament.id})">${ic("printer")}Imprimir</button>
           <button class="btn btn-danger btn-sm" onclick="deleteTournament(${historyTournament.id},event)">${ic("trash")}Eliminar</button>
           <button class="btn btn-ghost btn-sm" onclick="closeHistory()">${ic("x")}Cerrar</button>

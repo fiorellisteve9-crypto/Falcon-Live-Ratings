@@ -2280,6 +2280,10 @@ function buildTorneosNav(){
     entry.rondas_totales=max||null;
     entry.ronda=entry.rondas_totales; // Si es histórico, está finalizado.
   }
+  // La web puede estar fijada a un solo torneo (p. ej. durante una premiación).
+  if(data?.solo_torneo){
+    return arr.filter(t=>t.nombre===data.solo_torneo);
+  }
   return arr;
 }
 

@@ -1138,7 +1138,10 @@ def tournament_payload(state, tournament):
         "name": tournament.get("name", ""),
         "type": int(tournament.get("type", 1)),
         "rhythm": tournament.get("rhythm", ""),
-        "criterios": core.etiquetas_criterios(tipo, tournament.get("rhythm", "")),
+        "criterios": core.etiquetas_criterios(
+            tipo, tournament.get("rhythm", ""), tournament.get("tiebreaks")
+        ),
+        "tiebreaks": list(tournament.get("tiebreaks") or []),
         "rounds_total": int(tournament.get("rounds_total") or 0),
         "round_current": int(tournament.get("round_current") or 1),
         "finished": bool(tournament.get("finished")),
