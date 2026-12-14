@@ -569,13 +569,15 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
   letter-spacing:.5px;margin-bottom:6px;display:flex;align-items:center;gap:4px}
 .rc-elo{font-size:24px;font-weight:700;color:#4fc3f7;font-variant-numeric:tabular-nums;line-height:1.1}
 .rhythm-card.inactive .rc-elo{color:var(--text3);font-size:18px}
-.rc-meta{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px;font-size:11px}
+.rc-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-top:6px;font-size:11px}
 .rc-rank{color:var(--text2);font-weight:600}
 .rc-rank b{color:var(--gold);font-weight:700}
 .rc-delta{font-weight:700;font-variant-numeric:tabular-nums}
 .rc-delta.up{color:var(--green)}
 .rc-delta.down{color:var(--red)}
 .rc-delta.flat{color:var(--text3)}
+.rc-rank-of{color:var(--text3);font-weight:600}
+.rc-delta-lbl{margin-left:4px;font-size:9.5px;font-weight:600;color:var(--text3)}
 
 /* Chart container */
 .chart-container{background:var(--bg2);border:1px solid var(--border);border-radius:10px;
@@ -4068,12 +4070,14 @@ function renderFullPlayerProfile(playerName){
     if(p){
       const vCls=p.v>0?'up':p.v<0?'down':'flat';
       const vTxt=(p.v>0?'+':'')+(p.v||0);
+      const rankTot=(data?.ranking?.[ry]||[]).length;
+      const rankOf=rankTot>=p.r?` <span class="rc-rank-of">de ${rankTot}</span>`:'';
       cardsHtml+=`<div class="rhythm-card" data-ritmo="${ry}">
         <div class="rc-label">${ico} ${ry}</div>
         <div class="rc-elo">${p.e}</div>
         <div class="rc-meta">
-          <span class="rc-rank">Rank <b>#${p.r}</b></span>
-          <span class="rc-delta ${vCls}">${vTxt}</span>
+          <span class="rc-rank">Rank <b>#${p.r}</b>${rankOf}</span>
+          <span class="rc-delta ${vCls}" title="Cambio de rating en el último torneo o match jugado">${vTxt}<span class="rc-delta-lbl">últ. evento</span></span>
         </div>
       </div>`;
     }else{
@@ -4131,17 +4135,21 @@ function renderFullPlayerProfile(playerName){
 
   // Mapa: nombre de torneo → {ritmo, rating_inicial, fecha_inicio}
   // para poder anclar cada partida al rating_inicial correcto de su torneo.
+  // `orden` = posición en hist.torneos (viene del más reciente al más antiguo). Sirve
+  // para desempatar torneos distintos jugados el MISMO día sin mezclar sus partidas.
+  const _dKey=(f)=>{const q=(f||'').split('/');return q.length===3?q[2]+q[1].padStart(2,'0')+q[0].padStart(2,'0'):'0';};
   const torneoInfo={};
   if(hist&&Array.isArray(hist.torneos)){
-    for(const t of hist.torneos){
+    hist.torneos.forEach((t,i)=>{
       if(t.nombre){
         torneoInfo[t.nombre]={
           ritmo:t.ritmo||'Rapid',
           ratingInicial:typeof t.rating_inicial==='number'?t.rating_inicial:1500,
-          fechaInicio:t.fecha||''
+          fechaInicio:t.fecha||'',
+          orden:i
         };
       }
-    }
+    });
   }
 
   // 1) Construir la línea de tiempo única: TODAS las partidas (cualquier ritmo,
@@ -4151,7 +4159,7 @@ function renderFullPlayerProfile(playerName){
   if(hist&&Array.isArray(hist.partidas)){
     timeline=hist.partidas.filter(g=>!g.bye).map(g=>{
       const info=torneoInfo[g.torneo]||{};
-      return {g, ritmo:info.ritmo||'Rapid', fechaInicio:info.fechaInicio||''};
+      return {g, ritmo:info.ritmo||'Rapid', fechaKey:_dKey(info.fechaInicio), orden:info.orden||0};
     }).sort((a,b)=>{
       const fa=a.g.fecha||'';const fb=b.g.fecha||'';
       const pa=fa.split('/');const pb=fb.split('/');
@@ -4159,14 +4167,35 @@ function renderFullPlayerProfile(playerName){
       if(pa.length===3)ka=pa[2]+pa[1].padStart(2,'0')+pa[0].padStart(2,'0');
       if(pb.length===3)kb=pb[2]+pb[1].padStart(2,'0')+pb[0].padStart(2,'0');
       if(ka!==kb)return ka.localeCompare(kb);
-      // Misma fecha: ordenar por fecha_inicio del torneo ASC
-      if(a.fechaInicio!==b.fechaInicio)return a.fechaInicio.localeCompare(b.fechaInicio);
+      // Misma fecha: ordenar por fecha_inicio del torneo ASC (clave yyyymmdd, no texto dd/mm/yyyy)
+      if(a.fechaKey!==b.fechaKey)return a.fechaKey.localeCompare(b.fechaKey);
+      // Torneos distintos el mismo día: el de mayor `orden` es el más antiguo → va primero.
+      // Así cada torneo queda completo y no se intercalan sus rondas con las de otro.
+      if(a.g.torneo!==b.g.torneo)return b.orden-a.orden;
       // Mismo torneo: ordenar por ronda ASC
       return (a.g.ronda||0)-(b.g.ronda||0);
     });
   }
 
   // Etiquetas del eje X: una por cada partida de la línea de tiempo unificada.
+  // Punto de INICIO: justo antes de la primera partida de cada ritmo se inserta el
+  // rating_inicial de su primer torneo (p. ej. 1500), para que el gráfico no arranque
+  // ya "después" de la primera partida.
+  {
+    const visto={};const conInicio=[];
+    for(const item of timeline){
+      if(!visto[item.ritmo]){
+        visto[item.ritmo]=true;
+        const inf=torneoInfo[item.g.torneo]||{};
+        conInicio.push({start:true,ritmo:item.ritmo,
+          ri:typeof inf.ratingInicial==='number'?inf.ratingInicial:1500,
+          g:{fecha:item.g.fecha}});
+      }
+      conInicio.push(item);
+    }
+    timeline=conInicio;
+  }
+  const isStart=timeline.map(item=>!!item.start);
   const xLabels=timeline.map(item=>item.g.fecha||'');
 
   // 2) Para cada ritmo, reconstruir su rating partida a partida (igual que antes,
@@ -4180,6 +4209,7 @@ function renderFullPlayerProfile(playerName){
     let lastIdx=-1;
     timeline.forEach((item,idx)=>{
       if(item.ritmo!==ry)return;
+      if(item.start){data[idx]=Math.round(item.ri);return;}
       const g=item.g;
       const info=torneoInfo[g.torneo]||{ratingInicial:1500};
       if(!torneoAcumulador[g.torneo]){
@@ -4199,7 +4229,7 @@ function renderFullPlayerProfile(playerName){
     if(lastIdx>=0&&p){
       const delta=p.e-data[lastIdx];
       if(Math.abs(delta)>=0.5){
-        for(let i=0;i<data.length;i++)if(data[i]!==null)data[i]+=delta;
+        for(let i=0;i<data.length;i++)if(data[i]!==null&&!timeline[i].start)data[i]+=delta;
       }
     }
     const pointCount=data.filter(v=>v!==null).length;
@@ -4211,12 +4241,16 @@ function renderFullPlayerProfile(playerName){
         borderColor:rhythmColors[ry],
         backgroundColor:rhythmColors[ry]+'22',
         borderWidth:2,
-        tension:.3,
-        pointRadius:2.5,
+        // 'monotone' suaviza sin inventar subidas/bajadas que no ocurrieron
+        // (la tensión .3 podía sobrepasar los valores reales entre dos puntos).
+        cubicInterpolationMode:'monotone',
+        tension:0,
+        pointRadius:c=>isStart[c.dataIndex]?4:2.5,
         pointHoverRadius:5,
-        pointBackgroundColor:rhythmColors[ry],
-        pointBorderColor:'#121212',
-        pointBorderWidth:1,
+        // El punto de inicio se dibuja hueco para distinguirlo de una partida.
+        pointBackgroundColor:c=>isStart[c.dataIndex]?'#121212':rhythmColors[ry],
+        pointBorderColor:c=>isStart[c.dataIndex]?rhythmColors[ry]:'#121212',
+        pointBorderWidth:c=>isStart[c.dataIndex]?2:1,
         fill:false
       });
     }
@@ -4742,10 +4776,10 @@ function renderFullPlayerProfile(playerName){
             filter:item=>item.parsed.y!==null&&item.parsed.y!==undefined,
             callbacks:{
               title:items=>{
-                const label=items[0]?.label;
-                return label||'';
+                const label=items[0]?.label||'';
+                return isStart[items[0]?.dataIndex]?('Inicio · '+label):label;
               },
-              label:ctx=>` ${ctx.dataset.label}: ${ctx.parsed.y} ELO`
+              label:ctx=>` ${ctx.dataset.label}: ${ctx.parsed.y}`+(isStart[ctx.dataIndex]?' (rating inicial)':'')
             }
           }
         },
