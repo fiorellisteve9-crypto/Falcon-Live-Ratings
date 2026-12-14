@@ -965,32 +965,40 @@ body.modal-open{overflow:hidden}
 }
 @media(max-width:360px){.rhythm-seg{padding:4px 10px 6px}.seg-btn{font-size:11px;gap:4px}}
 
-/* ── V3 · Header de lista ordenable + sticky (nuevo, reemplaza .tbl-hdr muerto) ── */
+/* ── V3 · Header de lista ordenable + sticky (nuevo, reemplaza .tbl-hdr muerto) ──
+   Estilo refinado: versalitas con aire, flecha tenue siempre visible en las
+   columnas ordenables (↕) y subrayado verde en la activa. La rejilla no
+   cambia: cada título sigue espejando su columna de la fila. */
 .list-hdr{display:flex;align-items:center;gap:8px;max-width:720px;margin:0 auto;
-  padding:7px 16px 6px;border-bottom:1px solid var(--border);
+  padding:8px 16px 7px;border-bottom:1px solid var(--border);
   position:sticky;top:0;z-index:6;background:var(--sticky-bg);
   -webkit-backdrop-filter:var(--hdr-blur);backdrop-filter:var(--hdr-blur);
-  font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.6px}
+  font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.9px}
 .lh-btn{background:none;border:none;cursor:pointer;font-family:inherit;
-  font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;
-  letter-spacing:.6px;padding:4px 2px;border-radius:4px;display:inline-flex;
+  font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;
+  letter-spacing:.9px;padding:4px 3px;border-radius:4px;display:inline-flex;
   align-items:center;gap:3px;
-  transition:color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out)}
-.lh-btn:hover{color:var(--text)}
+  transition:color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
+.lh-btn:hover{color:var(--text);box-shadow:inset 0 -2px 0 var(--border)}
 .lh-btn:focus-visible{box-shadow:var(--focus-ring)}
-.lh-btn .arr{font-size:8px;line-height:1;opacity:0;transition:opacity var(--dur-fast) var(--ease-out)}
+.lh-btn .arr{font-size:9px;line-height:1;opacity:.35;transition:opacity var(--dur-fast) var(--ease-out)}
 .lh-btn[aria-sort="ascending"] .arr,.lh-btn[aria-sort="descending"] .arr{opacity:1}
-.lh-btn[aria-sort="ascending"],.lh-btn[aria-sort="descending"]{color:var(--green)}
+.lh-btn[aria-sort="ascending"],.lh-btn[aria-sort="descending"]{color:var(--green);
+  box-shadow:inset 0 -2px 0 var(--green)}
+.lh-btn[aria-sort="ascending"]:hover,.lh-btn[aria-sort="descending"]:hover{box-shadow:inset 0 -2px 0 var(--green)}
+/* "Forma" no es ordenable: se tiñe más tenue que los botones de ordenación */
+.lh-spark{color:var(--text3)}
 .lh-rank{width:20px;flex-shrink:0;text-align:center;padding:4px 0}
 .lh-avatar{width:30px;flex-shrink:0}
 .lh-name{flex:1;min-width:0;text-align:left}
 .lh-spark{width:44px;flex-shrink:0;text-align:center;padding:4px 0}
 .lh-pts{width:40px;flex-shrink:0;text-align:right;padding:4px 0}
-.lh-stats{width:44px;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end}
+.lh-stats{width:56px;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end} /* 56: sitio para "RATING ↕" sin invadir FORMA; el borde derecho no se mueve */
 .lh-rating,.lh-delta{padding:1px 0;line-height:1.35;text-align:right;justify-content:flex-end;white-space:nowrap}
 .lh-tail{width:50px;flex-shrink:0} /* v3.3: 12+38 = espejo de .fav-btn(30)+gap(8): mantiene la alineación píxel header↔filas */
 @media(max-width:440px){
-  .list-hdr{padding:6px 10px 5px}
+  .list-hdr{padding:7px 10px 6px}
+  .lh-btn{letter-spacing:.4px;padding:4px 2px}
   .lh-spark{font-size:8.5px;letter-spacing:.2px}
   .lh-avatar{width:27px}
 }
@@ -1940,7 +1948,7 @@ let sortDir=1;      // 1 = asc, -1 = desc
 function lhBtn(key,label,extraCls){
   const active=sortKey===key;
   const state=active?(sortDir===1?'ascending':'descending'):'none';
-  const arr=active?(sortDir===1?'▲':'▼'):'▼';
+  const arr=active?(sortDir===1?'▲':'▼'):'↕';
   return `<button class="lh-btn ${extraCls||''}" data-sort="${key}" type="button" aria-sort="${state}" title="Ordenar por ${label.toLowerCase()}">${label}<span class="arr" aria-hidden="true">${arr}</span></button>`;
 }
 function listHeaderHtml(isTorneo){
@@ -1955,15 +1963,13 @@ function listHeaderHtml(isTorneo){
       '</div>';
   }
   // Ranking: columnas ordenables. Estructura espejo de .prow: rank(20) +
-  // avatar(30) + nombre(flex) + spark(44) + pstats(rating+delta APILADOS en
-  // una sola columna) + chevron(~28). Rating y +/- son botones apilados,
-  // cada uno alineado exactamente sobre su dato en la fila.
+  // avatar(30) + nombre(flex) + spark(44) + pstats(rating con su +/- real
+  // debajo, sin etiqueta). Solo "Rating" es botón; sin estrella ni hueco final.
   return '<div class="list-hdr">'+
     lhBtn('rank','#','lh-rank')+'<span class="lh-avatar" aria-hidden="true"></span>'+
     lhBtn('name','Jugador','lh-name')+
     '<span class="lh-spark" aria-hidden="true">Forma</span>'+
-    '<span class="lh-stats">'+lhBtn('rating','Rating','lh-rating')+lhBtn('delta','+/-','lh-delta')+'</span>'+
-    '<span class="lh-tail" aria-hidden="true"></span></div>';
+    '<span class="lh-stats">'+lhBtn('rating','Rating','lh-rating')+'</span></div>';
 }
 // Click en cabecera → alternar orden (delegado a nivel módulo, UNA sola vez)
 document.getElementById('content').addEventListener('click',e=>{
@@ -2059,9 +2065,9 @@ function renderRanking(el){
     const ariaLbl=`${esc(p.n)}, puesto ${p.r} de ${esc(p._rhythm)}, rating ${p.e}${(p.v>0||p.v<0)?', '+(p.v>0?'+':'')+p.v+' puntos':''}`;
     // v3.2: estado de fijado para el modo comparar (clase + aria-pressed)
     const pinned=_pins.has(p.n);
-    // v3.3: estado de favorito (estrella por fila; los favoritos flotan arriba)
+    // v3.3: estado de favorito (clase is-fav; la estrella ya no va en la fila,
+    // los favoritos se marcan desde el perfil y siguen flotando arriba)
     const favOn=isFav(p.n);
-    const starHtml=`<button class="fav-btn${favOn?' on':''}" type="button" data-fav="${esc(p.n)}" aria-pressed="${favOn}" aria-label="${favOn?'Quitar de favoritos: ':'Fijar como favorito: '}${esc(p.n)}" title="${favOn?'Quitar de favoritos':'Fijar como favorito'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.4l-5.8 3 1.1-6.4L2.6 9.4l6.5-.9z"/></svg></button>`;
     h+=`<div class="prow${pinned?' pinned':''}${favOn?' is-fav':''}" data-player="${esc(p.n)}" data-rhythm="${esc(p._rhythm)}" data-rank="${p.r}" data-rating="${p.e||0}" data-delta="${p.v||0}" data-search="${esc(p.n.toLowerCase())}" data-oi="${oi++}" role="button" tabindex="0" aria-label="${ariaLbl}" aria-pressed="${pinned}">
       <div class="rankbox">
         <div class="rk-n ${rc(p.r)}">${p.r}</div>
@@ -2078,7 +2084,6 @@ function renderRanking(el){
         <div class="prating">${p.e}</div>
         <div class="pdelta ${vClass(p.v)}">${p.v>0?"+":""}${p.v||"-"}</div>
       </div>
-      ${starHtml}
     </div>`;
   }
   h+='<div class="empty-wrap hidden" id="rankingEmptyMsg"><p id="rankingEmptyText"></p>'+
