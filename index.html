@@ -357,6 +357,12 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
   .pprofile-table-scroll #matchesTable td:last-child{white-space:nowrap}
   .mtag-ritmo{font-size:9px;padding:2px 5px}
 }
+/* Celulares muy angostos (≤340px): "Matches Jugados" cabe sin deslizar */
+@media (max-width:340px){
+  .pprofile-table-scroll #matchesTable{font-size:10.5px}
+  .pprofile-table-scroll #matchesTable th,.pprofile-table-scroll #matchesTable td{padding:6px 2px}
+  .mtag-ritmo{padding:2px 4px}
+}
 .tags-row{display:flex;gap:4px;align-items:center;margin-top:2px}
 /* Badge flotante sobre el jugador #1 en la lista del torneo.
    Muestra "Líder" si el torneo está activo, "Ganador" si está finalizado.
@@ -650,7 +656,52 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
 .pprofile-table td.r,.pprofile-table td.c{text-align:center}
 .pprofile-table tr:last-child td{border-bottom:none}
 .pprofile-table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+
+/* Partidas Recientes (tabla plana, cabe en móvil sin deslizar) */
+.pr-table,.opp-table,.tj-table{table-layout:fixed}
+.tj-table th:nth-child(1){width:15%}
+.tj-table th:nth-child(2){width:12%}
+.tj-table th:nth-child(4){width:24%}
+.tj-table td:nth-child(3){overflow-wrap:anywhere}
+.tj-table td:nth-child(4){white-space:nowrap}
+.pr-table th:nth-child(1){width:40px}
+.pr-table th:nth-child(2){width:30px}
+.pr-table th:nth-child(4){width:54px}
+.pr-table td:nth-child(3){overflow-wrap:anywhere}
+.pr-sub{margin-top:2px;font-size:10px;font-weight:500;color:var(--text3);line-height:1.6}
+.rtag{display:inline-block;margin-right:5px;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--bg3);color:var(--text2);vertical-align:1px}
+.rtag[data-ritmo="Rapid"]{background:rgba(139,195,74,.15);color:#8BC34A}
+.rtag[data-ritmo="Blitz"]{background:rgba(255,193,7,.15);color:#ffc107}
+.rtag[data-ritmo="Bullet"]{background:rgba(224,64,251,.15);color:#e040fb}
+.res-badge{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;font-size:10.5px;font-weight:700}
+.res-badge.w{background:rgba(76,175,80,.16);color:#66bb6a}
+.res-badge.l{background:rgba(244,67,54,.16);color:#ef5350}
+.res-badge.d{background:rgba(66,165,245,.16);color:#64b5f6}
+.opp-link{color:inherit;text-decoration:none;border-bottom:1px dotted var(--text3)}
+.opp-link:hover{color:var(--green);border-bottom-color:var(--green)}
+.opp-link:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}
+
+/* Oponentes Frecuentes: barra de balance G/E/P */
+.opp-table th:nth-child(1){width:33%}
+.opp-table th:nth-child(2){width:37%}
+.opp-table th:nth-child(3){width:12%}
+.opp-table th:nth-child(4){width:18%}
+.opp-table td:first-child{overflow-wrap:anywhere}
+.opp-bal{display:flex;align-items:center;gap:10px}
+.opp-bar{flex:1;display:flex;height:8px;min-width:40px}
+.opp-bar .progress-fill{border-radius:0;height:100%}
+.opp-wdl{font-size:11px;font-weight:600;white-space:nowrap;color:var(--text3)}
+.score-low{color:var(--text3);font-weight:400}
 .pprofile-table-scroll .pprofile-table{min-width:560px}
+/* Estas dos tablas están diseñadas para caber en el ancho de pantalla (sin scroll horizontal) */
+.pprofile-table-scroll .pprofile-table.pr-table,.pprofile-table-scroll .pprofile-table.opp-table,.pprofile-table-scroll .pprofile-table.tj-table{min-width:0}
+@media(max-width:480px){
+  .pr-table th,.pr-table td,.opp-table th,.opp-table td,.tj-table th,.tj-table td{padding:7px 4px}
+  .opp-table{font-size:11.5px}
+  .opp-bal{flex-direction:column;align-items:stretch;gap:3px}
+  .opp-bar{flex:none;width:100%}
+  .opp-wdl{text-align:center;font-size:10.5px}
+}
 
 /* Back button */
 #backToHomeBtn{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
@@ -4387,7 +4438,7 @@ function renderFullPlayerProfile(playerName){
   let torneosHtml='<div class="pprofile-section pprofile-section--wide">'+
     '<div class="pprofile-section-title">Torneos Jugados</div>';
   if(torneos.length){
-    torneosHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table"><thead><tr>'+
+    torneosHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table tj-table"><thead><tr>'+
       '<th class="r">Pos</th><th class="r">Pts</th><th>Torneo</th><th class="r">Ritmo</th>'+
       '</tr></thead><tbody>';
     for(const t of torneos){
@@ -4518,44 +4569,42 @@ function renderFullPlayerProfile(playerName){
   // También se excluyen los BYE (bye=true) — el usuario pidió que el historial
   // personal del jugador NO muestre BYEs (solo se muestran en el modal del Torneo).
   const partidas=(hist?.partidas||[]).filter(g=>!isMatchEntry(g.torneo)&&!g.bye);
-  // Bug fix: PAGE_LIMIT se eleva a este scope (en vez de quedar declarado dentro del
-  // if de abajo) porque el handler del filtro por torneo, más adelante en esta misma
-  // función, también necesita conocer el límite de paginación. partidasExpanded
-  // recuerda si el usuario ya hizo clic en "Ver más partidas" en ESTA visualización
-  // del perfil, para que el filtro "Todos" no vuelva a mostrar todo sin paginar.
+  // Tabla plana, más reciente primero. Cada fila lleva debajo del oponente una línea
+  // secundaria con ritmo, torneo, ronda y fecha, para que quepa en pantallas de móvil sin
+  // deslizar. Paginación por filas: PAGE_LIMIT visibles + botón "Ver más partidas".
   const PAGE_LIMIT=10;
-  let partidasExpanded=false;
+  // Enlace al perfil de un jugador (mismo hash-router que el resto de la app).
+  const oppLink=(n)=>'<a class="opp-link" href="#/jugador/'+encodeURIComponent(String(n||'').replace(/\s+/g,'_'))+'">'+esc(n||'')+'</a>';
   let partidasHtml='<div class="pprofile-section pprofile-section--wide">'+
     '<div class="pprofile-section-title">Partidas Recientes</div>';
   if(partidas.length){
-    // Mejora 8: filtro por torneo
-    const torneoNames=[...new Set(partidas.map(g=>g.torneo).filter(Boolean))];
-    if(torneoNames.length>=2){
-      partidasHtml+='<div class="filter-chips" id="partidasFilter">'+
-        '<button class="filter-chip active" data-torneo="all">Todos ('+partidas.length+')</button>';
-      for(const tn of torneoNames){
-        const count=partidas.filter(g=>g.torneo===tn).length;
-        partidasHtml+='<button class="filter-chip" data-torneo="'+esc(tn)+'">'+esc(cleanTorneoName(tn))+' ('+count+')</button>';
-      }
-      partidasHtml+='</div>';
-    }
-    partidasHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table" id="partidasTbl"><thead><tr>'+
-      '<th>Fecha</th><th class="c">C</th><th class="c">Res</th><th>Oponente</th><th class="r">+/-</th><th>Torneo</th>'+
+    const infoT={};
+    (hist?.torneos||[]).forEach(t=>{if(t&&t.nombre)infoT[t.nombre]=t;});
+    partidasHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table pr-table" id="partidasTbl"><thead><tr>'+
+      '<th class="c" title="Resultado: G = ganó, E = empató, P = perdió">Res</th>'+
+      '<th class="c" title="Color de las piezas (B = blancas, N = negras)">C</th>'+
+      '<th>Oponente</th>'+
+      '<th class="r" title="Cambio de rating en la partida">+/-</th>'+
       '</tr></thead><tbody>';
     partidas.forEach((g,i)=>{
-      const resClass=g.res==="1-0"?"res-w":g.res==="0-1"?"res-l":"res-d";
-      const colClass=g.c==="B"?"color-w":"color-b";
-      const hasV=g.v!==undefined&&g.v!==null;
-      const vCls=hasV?(g.v>0?"up":g.v<0?"down":"flat"):"flat";
-      const vStr=hasV?(g.v>0?'+'+g.v:g.v===0?'-':g.v):'-';
-      const hiddenAttr=i>=PAGE_LIMIT?' style="display:none"':'';
-      partidasHtml+=`<tr${hiddenAttr} class="partida-row" data-torneo="${esc(g.torneo||'')}">
-        <td>${esc(g.fecha||'')}</td>
+      const isW=g.res==='1-0',isL=g.res==='0-1';
+      const bCls=isW?'w':isL?'l':'d';
+      const bTxt=isW?'G':isL?'P':'E';
+      const bLbl=isW?'Ganó':isL?'Perdió':'Empató';
+      const colClass=g.c==='B'?'color-w':'color-b';
+      const vn=Number(g.v);
+      const hasV=g.v!==undefined&&g.v!==null&&Number.isFinite(vn);
+      const vr=hasV?Math.round(vn):0;
+      const vCls=hasV?(vr>0?'up':vr<0?'down':'flat'):'flat';
+      const vStr=hasV?(vr>0?'+'+vr:String(vr)):'–';
+      const t=infoT[g.torneo]||{};
+      const ritmoTag=t.ritmo?`<span class="rtag" data-ritmo="${esc(t.ritmo)}">${esc(t.ritmo)}</span>`:'';
+      const sub=[cleanTorneoName(g.torneo),(g.ronda!==undefined&&g.ronda!==null)?'R'+g.ronda:'',g.fecha||''].filter(Boolean).map(esc).join(' · ');
+      partidasHtml+=`<tr${i>=PAGE_LIMIT?' hidden':''} class="partida-row">
+        <td class="c"><span class="res-badge ${bCls}" title="${esc(g.res||'')}" aria-label="${bLbl}">${bTxt}</span></td>
         <td class="c ${colClass}">${esc(g.c||'')}</td>
-        <td class="c"><span class="${resClass}" style="font-weight:600">${esc(g.res||'')}</span></td>
-        <td>${esc(g.opp||'')}</td>
+        <td>${oppLink(g.opp)}<div class="pr-sub">${ritmoTag}${sub}</div></td>
         <td class="r"><span class="var ${vCls}">${vStr}</span></td>
-        <td style="font-size:10px;color:var(--text3)">${esc(cleanTorneoName(g.torneo))}</td>
       </tr>`;
     });
     partidasHtml+='</tbody></table></div>';
@@ -4569,19 +4618,16 @@ function renderFullPlayerProfile(playerName){
   partidasHtml+='</div>';
 
   // ─── OPPONENTS TABLE ───
-  // Recalculamos la lista de oponentes frecuentes combinando DOS fuentes:
-  //   1) hist.partidas[]  → partidas de torneos regulares (+ partidas de matches
-  //      si el backend las sincronizó aquí, como en el DEMO local).
-  //   2) data.matches[]   → matches formales (fuente autoritativa en producción).
-  //      De cada match inferimos W/D/L individuales usando el score final y np:
-  //        myDraws = np - (myScore + oppScore)
-  //        myWins  = myScore - 0.5 * myDraws
-  //        myLoss  = np - myWins - myDraws   (= oppScore - 0.5 * myDraws)
-  //      Esto funciona porque en scoring estándar de ajedrez cada partida suma
-  //      1 pt en total (1+0 victoria, 0.5+0.5 tablas).
-  // Para evitar DOBLE CONTEO: si un oponente ya aparece en hist.partidas[]
-  // (con torneo empezando por "Match "), NO lo volvemos a contabilizar desde
-  // data.matches[] — ya fue contado por la fuente 1.
+  // W/D/L por oponente combinando hist.partidas[] y data.matches[].
+  // Un "Match" llega en hist.partidas[] como UNA sola fila (con el resultado global), aunque el
+  // match tenga varias partidas (p. ej. 1-2 = 3 partidas). Contarlo como 1 subestimaba el total.
+  // Por eso, cada fila "Match" se empareja con su entrada en data.matches[] (mismos jugadores y
+  // misma fecha) y se cuenta con el detalle del match:
+  //   · si trae partidas[] → conteo EXACTO;
+  //   · si no → se infiere por score final y np (cada partida reparte 1 punto en total):
+  //       myDraws = np - (myScore + oppScore) ; myWins = myScore - 0.5*myDraws ; myLoss = np - myWins - myDraws
+  // Si no se puede emparejar (o hay varias filas del mismo match, es decir, una por partida),
+  // se cuenta cada fila como 1 partida, igual que antes.
   const oppMap=new Map();
   const addOpp=(nombre,w,d,l)=>{
     if(!nombre)return;
@@ -4589,59 +4635,73 @@ function renderFullPlayerProfile(playerName){
     const o=oppMap.get(nombre);
     o.w+=w;o.d+=d;o.l+=l;o.total+=w+d+l;
   };
-  // Set de oponentes cuyas partidas de match YA están en hist.partidas[]
-  // (para evitar doble conteo con data.matches[]).
-  const matchOppsInPartidas=new Set();
-  if(Array.isArray(hist?.partidas)){
-    for(const g of hist.partidas){
-      if(g.bye)continue;
-      if(!g.opp)continue;
-      if(isMatchEntry(g.torneo))matchOppsInPartidas.add(g.opp);
-      if(g.res==='1-0')addOpp(g.opp,1,0,0);
-      else if(g.res==='0-1')addOpp(g.opp,0,0,1);
-      else if(g.res==='1/2'||g.res==='½-½'||g.res==='0.5-0.5')addOpp(g.opp,0,1,0);
-    }
-  }
-  // Procesar data.matches[] — solo para oponentes no ya cubiertos por hist.partidas[].
-  // Si el match tiene 'partidas[]' (partidas individuales detalladas), las usamos
-  // directamente para un conteo EXACTO de W/D/L. Si no (match viejo sin
-  // partidas_match), caemos a la inferencia por score final.
   const allMatchesForOpps=Array.isArray(data?.matches)?data.matches:[];
-  for(const m of allMatchesForOpps){
-    if(!m||!m.j1||!m.j2)continue;
-    // Solo procesar matches donde el jugador actual es j1 o j2.
+  // 'YYYY-MM-DD hh:mm:ss' (data.matches) → 'dd/mm/yyyy' (hist.partidas)
+  const matchFechaKey=(f)=>{const m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'';};
+  const countMatch=(m)=>{
     const isJ1=m.j1.n===playerName;
-    const isJ2=m.j2.n===playerName;
-    if(!isJ1&&!isJ2)continue;
     const me=isJ1?m.j1:m.j2;
     const opp=isJ1?m.j2:m.j1;
-    if(!me||!opp||!opp.n)continue;
-    // Si el oponente ya tiene partidas de match en hist.partidas[], saltar
-    // (ya fue contado por la fuente 1; esto evita doble conteo).
-    if(matchOppsInPartidas.has(opp.n))continue;
-    // CASO 1: match con partidas individuales detalladas → conteo EXACTO.
+    if(!me||!opp||!opp.n)return;
     if(Array.isArray(m.partidas)&&m.partidas.length>0){
       for(const p of m.partidas){
-        // Determinar resultado desde la perspectiva del jugador.
         const esBlancas=p.blancas===playerName;
         const resVal=esBlancas?p.resultado:(1.0-p.resultado);
         if(resVal===1.0)addOpp(opp.n,1,0,0);
         else if(resVal===0.0)addOpp(opp.n,0,0,1);
         else addOpp(opp.n,0,1,0);
       }
-      continue;
+      return;
     }
-    // CASO 2: match sin partidas detalladas → inferir W/D/L desde el score.
     const myScore=typeof me.score==='number'?me.score:0;
     const oppScore=typeof opp.score==='number'?opp.score:0;
     const np=m.np||(myScore+oppScore);
-    if(np<=0)continue;
+    if(np<=0)return;
     const myDraws=Math.max(0,np-(myScore+oppScore));
     const myWins=myScore-0.5*myDraws;
     const myLoss=np-myWins-myDraws;
     addOpp(opp.n,Math.round(myWins),Math.round(myDraws),Math.round(myLoss));
+  };
+  const matchUsado=new Set();            // índices de data.matches[] ya contados
+  const matchOppsInPartidas=new Set();   // oponentes con filas "Match" en hist.partidas[]
+  if(Array.isArray(hist?.partidas)){
+    const filasPorMatch={};
+    for(const g of hist.partidas){
+      if(!g.bye&&g.opp&&isMatchEntry(g.torneo)){
+        const k=g.torneo+'|'+g.fecha;
+        filasPorMatch[k]=(filasPorMatch[k]||0)+1;
+      }
+    }
+    for(const g of hist.partidas){
+      if(g.bye)continue;
+      if(!g.opp)continue;
+      if(isMatchEntry(g.torneo)){
+        matchOppsInPartidas.add(g.opp);
+        // Una sola fila para este match → intentar emparejarla con data.matches[].
+        if(filasPorMatch[g.torneo+'|'+g.fecha]===1){
+          const idx=allMatchesForOpps.findIndex((m,i)=>!matchUsado.has(i)&&m&&m.j1&&m.j2&&
+            ((m.j1.n===playerName&&m.j2.n===g.opp)||(m.j2.n===playerName&&m.j1.n===g.opp))&&
+            matchFechaKey(m.fecha)===g.fecha);
+          if(idx>=0){matchUsado.add(idx);countMatch(allMatchesForOpps[idx]);continue;}
+        }
+      }
+      if(g.res==='1-0')addOpp(g.opp,1,0,0);
+      else if(g.res==='0-1')addOpp(g.opp,0,0,1);
+      else if(g.res==='1/2'||g.res==='½-½'||g.res==='0.5-0.5')addOpp(g.opp,0,1,0);
+    }
   }
-  // Convertir a array, calcular score %, y ordenar por total descendente.
+  // Matches de data.matches[] que no aparecen en hist.partidas[] (y cuyo oponente tampoco
+  // tiene filas "Match" ahí, para evitar doble conteo).
+  allMatchesForOpps.forEach((m,i)=>{
+    if(!m||!m.j1||!m.j2||matchUsado.has(i))return;
+    const isJ1=m.j1.n===playerName;
+    const isJ2=m.j2.n===playerName;
+    if(!isJ1&&!isJ2)return;
+    const opp=isJ1?m.j2:m.j1;
+    if(!opp||!opp.n||matchOppsInPartidas.has(opp.n))return;
+    countMatch(m);
+  });
+  // Convertir a array y calcular score % (el orden se aplica más abajo, por % descendente).
   let opps=Array.from(oppMap.values()).map(o=>{
     const pts=o.w+o.d*0.5;
     const pct=o.total?Math.round(pts/o.total*100):0;
@@ -4650,17 +4710,20 @@ function renderFullPlayerProfile(playerName){
       w:o.w,d:o.d,l:o.l,total:o.total,
       score:pts.toFixed(1)+' ('+pct+'%)'
     };
-  }).sort((a,b)=>b.total-a.total);
+  });
   // Fallback: si no se pudo calcular nada (ni partidas ni matches), usar
   // hist.oponentes del backend como última fuente.
   if(opps.length===0){
     opps=hist?.oponentes||[];
   }
+  // Orden: mayor porcentaje de score a menor; a igualdad, más partidas primero y luego nombre.
+  const oppPct=(o)=>{const t=o.total||((o.w||0)+(o.d||0)+(o.l||0));return t?((o.w||0)+0.5*(o.d||0))/t:0;};
+  opps=[...opps].sort((a,b)=>oppPct(b)-oppPct(a)||(b.total||0)-(a.total||0)||String(a.nombre).localeCompare(String(b.nombre)));
   let oppsHtml='<div class="pprofile-section pprofile-section--wide">'+
     '<div class="pprofile-section-title">Oponentes Frecuentes</div>';
   if(opps.length){
-    oppsHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table"><thead><tr>'+
-      '<th>Oponente</th><th class="r">W</th><th class="r">D</th><th class="r">L</th><th class="r">Total</th><th class="r">Score</th>'+
+    oppsHtml+='<div class="pprofile-table-scroll"><table class="pprofile-table opp-table"><thead><tr>'+
+      '<th>Oponente</th><th title="Ganadas · Empatadas · Perdidas">G · E · P</th><th class="r">Total</th><th class="r">Score</th>'+
       '</tr></thead><tbody>';
     for(const o of opps){
       let pctStr='—';
@@ -4670,15 +4733,26 @@ function renderFullPlayerProfile(playerName){
         else if(/^\d+$/.test(o.score.trim()))pctStr=o.score.trim()+'%';
         else pctStr=esc(o.score);
       }
+      const w=o.w||0,d=o.d||0,l=o.l||0;
+      const tot=o.total||(w+d+l);
+      // Con menos de 3 partidas el porcentaje no es representativo (1 partida = 0% o 100%):
+      // se atenúa en gris en vez de colorearlo como bueno/malo.
+      const pocas=tot<3;
       const scoreNum=parseInt(pctStr,10);
-      const scoreCls=!isNaN(scoreNum)&&scoreNum>=60?"score-good":!isNaN(scoreNum)&&scoreNum<40?"score-bad":"score-mid";
+      const scoreCls=pocas?'score-low':(!isNaN(scoreNum)&&scoreNum>=60?'score-good':!isNaN(scoreNum)&&scoreNum<40?'score-bad':'score-mid');
+      const pw=tot?w/tot*100:0,pd=tot?d/tot*100:0,pl=tot?l/tot*100:0;
       oppsHtml+=`<tr>
-        <td>${esc(o.nombre)}</td>
-        <td class="r res-w">${o.w||0}</td>
-        <td class="r res-d">${o.d||0}</td>
-        <td class="r res-l">${o.l||0}</td>
-        <td class="r">${o.total||0}</td>
-        <td class="r ${scoreCls}">${pctStr}</td>
+        <td>${oppLink(o.nombre)}</td>
+        <td><div class="opp-bal">
+          <div class="progress-track opp-bar" role="img" aria-label="${w} victorias, ${d} tablas, ${l} derrotas">
+            <div class="progress-fill win" style="width:${pw}%"></div>
+            <div class="progress-fill draw" style="width:${pd}%"></div>
+            <div class="progress-fill loss" style="width:${pl}%"></div>
+          </div>
+          <span class="opp-wdl"><span class="res-w">${w}</span> · <span class="res-d">${d}</span> · <span class="res-l">${l}</span></span>
+        </div></td>
+        <td class="r">${tot}</td>
+        <td class="r ${scoreCls}"${pocas?' title="Muestra pequeña: menos de 3 partidas"':''}>${pctStr}</td>
       </tr>`;
     }
     oppsHtml+='</tbody></table></div>';
@@ -4804,8 +4878,7 @@ function renderFullPlayerProfile(playerName){
   const verMasBtn=document.getElementById('verMasPartidasBtn');
   if(verMasBtn){
     verMasBtn.onclick=()=>{
-      document.querySelectorAll('#partidasTbl .partida-row').forEach(r=>{r.style.display=''});
-      partidasExpanded=true;
+      document.querySelectorAll('#partidasTbl .partida-row').forEach(r=>{r.hidden=false});
       verMasBtn.remove();
     };
   }
@@ -4875,48 +4948,6 @@ function renderFullPlayerProfile(playerName){
   // ─── v3.7 · TARJETA DE IMAGEN (previsualizar, compartir o descargar) ───
   const cardBtn=document.getElementById('shareCardBtn');
   if(cardBtn)cardBtn.onclick=()=>openPlayerCardModal(playerName);
-
-  // ─── MEJORA 8: Filtro por torneo en partidas ───
-  const filterWrap=document.getElementById('partidasFilter');
-  if(filterWrap){
-    filterWrap.addEventListener('click',e=>{
-      const chip=e.target.closest('.filter-chip');
-      if(!chip)return;
-      filterWrap.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));
-      chip.classList.add('active');
-      const torneoFilter=chip.dataset.torneo||'all';
-      // Bug D fix: al filtrar por un torneo especifico, ocultar el boton "Ver mas"
-      // y mostrar todas las partidas de ese torneo (sin paginacion, porque el
-      // conteo del boton ya no aplica). Al volver a "Todos", restaurar la
-      // paginacion segun partidasExpanded y actualizar el texto del boton con
-      // el conteo restante real.
-      const verMasBtn=document.getElementById('verMasPartidasBtn');
-      const allRows=document.querySelectorAll('#partidasTbl .partida-row');
-      if(torneoFilter==='all'){
-        // Mostrar segun paginacion
-        allRows.forEach((r,i)=>{
-          r.style.display=(!partidasExpanded&&i>=PAGE_LIMIT)?'none':'';
-        });
-        // Restaurar boton si aplica
-        if(verMasBtn){
-          if(partidasExpanded||allRows.length<=PAGE_LIMIT){
-            verMasBtn.style.display='none';
-          }else{
-            verMasBtn.style.display='';
-            const restantes=allRows.length-PAGE_LIMIT;
-            verMasBtn.textContent='Ver más partidas ('+restantes+' restantes)';
-          }
-        }
-      }else{
-        // Filtrar por torneo: mostrar solo las de ese torneo, todas a la vez
-        allRows.forEach(r=>{
-          r.style.display=r.dataset.torneo===torneoFilter?'':'none';
-        });
-        // Ocultar boton "Ver mas" porque ya no aplica la paginacion
-        if(verMasBtn)verMasBtn.style.display='none';
-      }
-    });
-  }
 }
 
 // ═══ v3.7 · TARJETA DE JUGADOR PARA COMPARTIR ══════════════════════
