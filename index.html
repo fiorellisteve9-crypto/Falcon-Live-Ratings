@@ -753,6 +753,19 @@ body{font-family:'Inter',system-ui,-apple-system,sans-serif;
 .share-btn:hover{background:var(--hover);color:var(--text);border-color:#444}
 .share-btn:active{transform:scale(.96)}
 .share-btn svg{flex-shrink:0}
+/* Acciones del perfil en UNA sola línea: tres tarjetas compactas e iguales.
+   Fuente menor y contorno más fino que el .share-btn genérico. */
+.profile-actions{display:flex;gap:6px;margin-bottom:18px;flex-wrap:nowrap;max-width:540px}
+.profile-actions .share-btn{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;
+  overflow:hidden;padding:7px 4px;font-size:10.5px;font-weight:600;letter-spacing:.2px;
+  border-radius:9px;background:var(--bg2);border:1px solid rgba(255,255,255,.09)}
+.profile-actions .share-btn:hover{background:var(--hover);border-color:rgba(255,255,255,.18)}
+.profile-actions .share-btn svg{width:13px;height:13px}
+.profile-actions .fav-lbl{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:340px){
+  .profile-actions .share-btn{font-size:9.5px;padding:6px 2px}
+  .profile-actions .share-btn svg{width:11px;height:11px}
+}
 .toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%) translateY(20px);
   background:#2e7d32;color:#fff;font-size:12px;font-weight:600;
   padding:10px 20px;border-radius:8px;opacity:0;pointer-events:none;
@@ -4096,7 +4109,7 @@ function renderFullPlayerProfile(playerName){
       <div class="pprofile-tags">${flagT||''}${catT}${munT}</div>
     </div>
   </div>
-  <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap">
+  <div class="profile-actions">
     <button class="share-btn fav-prof${favOn?' on':''}" id="favProfileBtn" aria-pressed="${favOn}" title="Los favoritos se fijan en la parte superior del ranking">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.4l-5.8 3 1.1-6.4L2.6 9.4l6.5-.9z"/></svg>
       <span class="fav-lbl">${favOn?'En favoritos':'Fijar favorito'}</span>
