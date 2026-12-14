@@ -18,7 +18,9 @@ RHYTHMS = ("Rapid", "Blitz", "Bullet")
 # v3: la clasificación del torneo respeta los desempates (antes iba por id).
 # v4: varios torneos abiertos (`torneos_activos`) y torneo por defecto.
 # v5: torneo fijado en la web (`solo_torneo`) y desempates por torneo.
-LIVE_SCHEMA = 5
+# v6: los matches 1v1 entran en el historial (torneos/partidas/totales) para
+#     la gráfica de evolución y las tarjetas de Rendimiento del perfil.
+LIVE_SCHEMA = 6
 FLAG = "🇻🇪"
 
 
@@ -439,7 +441,7 @@ def build_live(state, now=None):
                 "bye": False,
             })
 
-        # Oponentes frecuentes + totales por ritmo (solo partidas de torneo)
+        # Oponentes frecuentes + totales por ritmo (torneos y, más abajo, matches)
         opp_stats = {}
         ritmo_stats = {r: {"w": 0, "d": 0, "l": 0} for r in RHYTHMS}
         for t in tournaments:
@@ -457,6 +459,63 @@ def build_live(state, now=None):
                 bucket[rkey] += 1
                 if t.get("rhythm") in ritmo_stats:
                     ritmo_stats[t["rhythm"]][rkey] += 1
+
+        # Matches 1v1: se incorporan al historial como pseudo-torneos
+        # «Match …» (partida a partida, desde `resultados` o reconstruidos)
+        # para que la gráfica de evolución y las tarjetas de Rendimiento
+        # cuenten también las partidas jugadas en matches, no solo en
+        # torneos. La variación por partida no se guarda en el match: va 0
+        # en todas menos la última, donde va la variación total (los
+        # ratings inicial/final del match sí son exactos). La web filtra
+        # estas entradas de Partidas Recientes, Torneos Jugados y la racha.
+        mis_matches = [
+            m for m in state.get("matches", [])
+            if int(m.get("jugador1_id", -1)) == pid or int(m.get("jugador2_id", -1)) == pid
+        ]
+        mis_matches.sort(
+            key=lambda m: (str(m.get("fecha") or ""), int(m.get("id") or 0)),
+            reverse=True,
+        )
+        for idx_m, m in enumerate(mis_matches):
+            side = 1 if int(m.get("jugador1_id", -1)) == pid else 2
+            opp_id = int(m.get(f"jugador{3 - side}_id", -1))
+            opp = (players.get(opp_id) or {}).get("name", "?")
+            fecha_m = str(m.get("fecha") or "N/A")[:10]
+            mid = m.get("id") if m.get("id") is not None else idx_m
+            nombre_m = f"Match {opp} ({fecha_m}) #{mid}"
+            ei_m = float(m.get(f"rating_inicial_p{side}") or 1500.0)
+            var_m = int(round(float(m.get(f"var_p{side}") or 0)))
+            ef_m = float(m.get(f"rating_final_p{side}") or (ei_m + var_m))
+            resultados_m = tm._match_results(m)
+            entry["torneos"].append({
+                "fecha": fecha_m, "pos": "—",
+                "pts": f"{float(m.get(f'score_p{side}') or 0.0):.1f}",
+                "nombre": nombre_m, "ritmo": m.get("ritmo", ""),
+                "v": var_m, "ei": int(round(ei_m)), "ef": int(round(ef_m)),
+                "rating_inicial": ei_m,
+                "rondas_totales": len(resultados_m), "finalizado": 1,
+            })
+            ritmo_m = m.get("ritmo", "")
+            for i, r in enumerate(resultados_m):
+                es_blancas = (i % 2 == 0) == (side == 1)
+                if r == 0.5:
+                    res_m, rkey_m = 0.5, "d"
+                elif (r == 1.0) == es_blancas:
+                    res_m, rkey_m = 1.0, "w"
+                else:
+                    res_m, rkey_m = 0.0, "l"
+                entry["partidas"].append({
+                    "fecha": fecha_m, "c": "B" if es_blancas else "N",
+                    "res": "1-0" if res_m == 1.0 else ("0-1" if res_m == 0.0 else "1/2"),
+                    "opp": opp,
+                    "v": var_m if i == len(resultados_m) - 1 else 0,
+                    "torneo": nombre_m, "ritmo": ritmo_m,
+                    "ronda": i + 1, "bye": False,
+                })
+                bucket_m = opp_stats.setdefault(opp, {"w": 0, "d": 0, "l": 0})
+                bucket_m[rkey_m] += 1
+                if ritmo_m in ritmo_stats:
+                    ritmo_stats[ritmo_m][rkey_m] += 1
 
         for opp, st in sorted(opp_stats.items(), key=lambda kv: kv[1]["w"] + kv[1]["d"] + kv[1]["l"], reverse=True):
             total = st["w"] + st["d"] + st["l"]
