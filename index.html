@@ -954,11 +954,12 @@ body.modal-open{overflow:hidden}
   font-family:inherit;letter-spacing:.2px;
   transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),
              box-shadow var(--dur-fast) var(--ease-out)}
-.seg-btn .seg-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;opacity:.55;
-  transition:opacity var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
+.seg-btn .ri-svg{width:16px;height:16px;margin-right:0;opacity:.55;
+  transition:opacity var(--dur-fast) var(--ease-out)}
 .seg-btn:hover{color:var(--text)}
 .seg-btn.active{background:var(--bg3);color:var(--text);font-weight:700;box-shadow:var(--shadow-1)}
-.seg-btn.active .seg-dot{opacity:1;box-shadow:0 0 8px currentColor}
+.seg-btn:hover .ri-svg{opacity:.85}
+.seg-btn.active .ri-svg{opacity:1}
 @media(min-width:768px){
   .rhythm-seg{max-width:820px}
   .seg-btn{font-size:13px;padding:9px 4px}
@@ -1904,11 +1905,10 @@ function renderTabs(){
   const cmpBtn=document.getElementById('cmpToggleBtn');
   if(cmpBtn)cmpBtn.classList.toggle('show',view==='ranking');
   if(seg){
-    const dots={Rapid:'#8BC34A',Blitz:'#ffc107',Bullet:'#e040fb'};
     seg.classList.toggle('show',view==='ranking');
     seg.innerHTML='<div class="seg-track" role="tablist" aria-label="Ritmo del ranking">'+
       ['Rapid','Blitz','Bullet'].map(r=>
-        `<button class="seg-btn ${rhythm===r?'active':''}" data-r="${r}" type="button" role="tab" aria-selected="${rhythm===r}"><span class="seg-dot" style="background:${dots[r]}" aria-hidden="true"></span>${r}</button>`
+        `<button class="seg-btn ${rhythm===r?'active':''}" data-r="${r}" type="button" role="tab" aria-selected="${rhythm===r}">${ritmoSvg(r)}${r}</button>`
       ).join('')+'</div>';
   }
 }
